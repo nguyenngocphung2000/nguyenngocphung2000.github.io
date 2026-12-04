@@ -2,25 +2,21 @@
     <div class="text-center mb-8">
         <span class="bg-blue-100 text-blue-600 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest border border-blue-200">PosterBoard · Tuỳ Biến .tendies</span>
         <h2 class="text-3xl font-bold mt-2 text-slate-200">Thay Ảnh &amp; Đóng Gói <span class="text-blue-500">.tendies</span></h2>
-        <p class="text-[11px] text-slate-500 italic mt-2 max-w-2xl mx-auto px-4">Nhập file .tendies để thay ảnh cho Màn hình khóa, Màn hình chính, Chế độ ngủ — tự động chuẩn hóa định dạng, xem trước theo thời gian thực và đóng gói thành file mới.</p>
+        <p class="text-[11px] text-slate-500 italic mt-2 max-w-2xl mx-auto px-4">Nhập file .tendies để thay ảnh, chỉnh sửa trực tiếp code Animation (Locked / Unlock / Sleep).</p>
     </div>
 
     <div class="w-full max-w-[1600px] mx-auto pb-10 px-4 lg:px-8 xl:px-12">
         <!-- Khu vực tải file .tendies -->
         <div class="bg-slate-800/90 backdrop-blur-md p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card mb-6">
             <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                <h3 class="font-bold text-slate-200 text-[13px] uppercase">1. Nhập File .tendies Gốc</h3>
+                <h3 class="font-bold text-slate-200 text-[13px] uppercase">1. Nhập File .tendies</h3>
                 <span id="te-file-badge" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30 uppercase">Chưa chọn file</span>
             </div>
 
             <div id="te-dropzone" tabindex="0" role="button" aria-label="Chọn hoặc thả file .tendies" class="te-dropzone mt-4 bg-slate-800/60 hover:bg-slate-700/60 text-slate-200 border-2 border-dashed border-slate-600/60 hover:border-orange-500/60 rounded-2xl p-6 flex flex-col items-center justify-center text-center cursor-pointer transition active:scale-[0.995] tendies-edit-preview">
-                <div class="w-11 h-11 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center mb-2.5 text-blue-400">
-                    <svg width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                        <path d="M12 3v12" />
-                        <path d="m7 10 5 5 5-5" />
-                        <path d="M5 21h14" />
-                    </svg>
-                </div>
+         <span class="inline-flex items-center gap-2 bg-blue-500/20 text-blue-300 border border-blue-500/40 px-4 py-2 rounded-xl text-[11px] font-bold uppercase tracking-wider mb-3">
+    + Chọn File .tendies
+</span>
                 <span id="te-drop-title" class="text-[13px] font-bold text-slate-200 uppercase tracking-wide">Thả file .tendies vào đây, hoặc bấm để chọn</span>
                 <span id="te-drop-sub" class="text-[11px] text-slate-400 mt-1">Xử lý hoàn toàn trên trình duyệt — giữ nguyên cấu trúc thư mục, plist &amp; CAML gốc</span>
                 <input type="file" id="te-file-input" class="hidden" />
@@ -31,45 +27,102 @@
 
         <!-- Khu vực làm việc chính -->
         <div id="te-workspace" class="grid grid-cols-1 lg:grid-cols-12 gap-6 lg:gap-8 items-start" hidden>
-            <!-- Cột trái: 3 mục ảnh + Đóng gói -->
+            <!-- Cột trái: Tabs Thay Ảnh / Chỉnh Animation + Đóng gói -->
             <div class="lg:col-span-7 flex flex-col gap-6 min-w-0">
-                <!-- Mục 1: Màn hình khóa -->
-                <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
-                    <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Màn Hình Khóa (Locked)</h3>
-                        <span id="te-count-locked" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
-                    </div>
-                    <div id="te-list-locked" class="mt-3 space-y-2"></div>
+                <!-- Thanh chuyển tab -->
+                <div class="bg-slate-800/90 backdrop-blur-md p-2 rounded-2xl shadow-sm border border-slate-600/50 tendies-edit-card flex gap-2">
+                    <button id="te-mode-basic" type="button" class="te-mode-tab active flex-1 py-2.5 px-4 rounded-xl text-[12px] font-bold uppercase tracking-wide border transition">
+                        Thay Ảnh
+                    </button>
+                    <button id="te-mode-anim" type="button" class="te-mode-tab flex-1 py-2.5 px-4 rounded-xl text-[12px] font-bold uppercase tracking-wide border transition">
+                        Chỉnh Animation
+                    </button>
                 </div>
 
-                <!-- Mục 2: Màn hình chính -->
-                <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
-                    <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Màn Hình Chính (Unlock)</h3>
-                        <span id="te-count-unlock" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
+                <!-- PANEL 1: THAY ẢNH (3 mục) -->
+                <div id="te-panel-basic" class="flex flex-col gap-6 min-w-0">
+                    <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
+                        <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
+                            <h3 class="font-bold text-slate-200 text-[13px] uppercase">Màn Hình Khóa (Locked)</h3>
+                            <span id="te-count-locked" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
+                        </div>
+                        <div id="te-list-locked" class="mt-3 space-y-2"></div>
                     </div>
-                    <div id="te-list-unlock" class="mt-3 space-y-2"></div>
+
+                    <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
+                        <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
+                            <h3 class="font-bold text-slate-200 text-[13px] uppercase">Màn Hình Chính (Unlock)</h3>
+                            <span id="te-count-unlock" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
+                        </div>
+                        <div id="te-list-unlock" class="mt-3 space-y-2"></div>
+                    </div>
+
+                    <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
+                        <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
+                            <h3 class="font-bold text-slate-200 text-[13px] uppercase">Chế Độ Ngủ (Sleep)</h3>
+                            <span id="te-count-sleep" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
+                        </div>
+                        <div id="te-list-sleep" class="mt-3 space-y-2"></div>
+                    </div>
                 </div>
 
-                <!-- Mục 3: Chế độ ngủ -->
-                <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
+                <!-- PANEL 2: CHỈNH ANIMATION (Show code file hiệu ứng CAML) -->
+                <div id="te-panel-anim" class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0" hidden>
                     <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Chế Độ Ngủ (Sleep)</h3>
-                        <span id="te-count-sleep" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30">0 ảnh</span>
+                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Mã Code File Hiệu Ứng (CAML)</h3>
+                        <span id="te-anim-modified-tag" class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30 uppercase">Nguyên bản</span>
                     </div>
-                    <div id="te-list-sleep" class="mt-3 space-y-2"></div>
+
+                    <div id="te-anim-empty" class="py-6 text-center text-[12px] text-slate-400 italic" hidden>
+                        Gói .tendies này dùng ảnh tĩnh hoặc video thuần, không có file hiệu ứng (main.caml).
+                    </div>
+
+                    <div id="te-anim-editor" class="mt-4 space-y-3.5">
+                        <!-- Chọn file hiệu ứng (Background / Floating / Foreground) -->
+                        <div>
+                            <label for="te-anim-file-select" class="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">Chọn File Hiệu Ứng (.ca/main.caml)</label>
+                            <select id="te-anim-file-select" class="tendies-edit-input w-full bg-slate-900/60 border border-slate-600/60 rounded-xl px-3.5 py-2.5 text-[12px] font-mono text-slate-200 outline-none focus:border-blue-500"></select>
+                        </div>
+
+                        <!-- Bộ lọc nhanh theo chế độ Locked / Unlock / Sleep / Toàn bộ -->
+                        <div>
+                            <div class="flex items-center justify-between gap-2 mb-1.5">
+                                <span class="text-[11px] font-bold text-slate-300 uppercase">Phạm Vi Code Hiển Thị</span>
+                                <button id="te-anim-reset-file" type="button" class="te-btn-mini bg-slate-700/80 hover:bg-slate-600 text-slate-200 border border-slate-500/50">
+                                    Khôi phục file gốc
+                                </button>
+                            </div>
+                            <div id="te-anim-scope-tabs" class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                                <button type="button" data-scope="ALL" class="te-scope-tab active py-2 px-2 rounded-xl text-[11px] font-bold uppercase border transition">Toàn bộ file</button>
+                                <button type="button" data-scope="Locked" class="te-scope-tab py-2 px-2 rounded-xl text-[11px] font-bold uppercase border transition">Locked</button>
+                                <button type="button" data-scope="Unlock" class="te-scope-tab py-2 px-2 rounded-xl text-[11px] font-bold uppercase border transition">Unlock</button>
+                                <button type="button" data-scope="Sleep" class="te-scope-tab py-2 px-2 rounded-xl text-[11px] font-bold uppercase border transition">Sleep</button>
+                            </div>
+                        </div>
+
+                        <!-- Khung Code XML -->
+                        <div>
+                            <textarea id="te-anim-code" rows="16" spellcheck="false" class="tendies-edit-input w-full bg-slate-900/75 border border-slate-600/60 rounded-xl p-3.5 text-[11.5px] leading-relaxed font-mono text-slate-200 outline-none focus:border-blue-500 custom-scrollbar resize-y" placeholder="<?xml version=&quot;1.0&quot; ..."></textarea>
+                        </div>
+
+                        <div class="flex flex-wrap items-center justify-between gap-2.5">
+                            <span id="te-anim-status" class="text-[11px] text-slate-400">Chỉnh sửa code XML rồi bấm Áp Dụng để xem trực tiếp dưới khung Review.</span>
+                            <button id="te-anim-apply" type="button" class="bg-green-500 hover:bg-green-600 text-white font-bold px-5 py-2.5 rounded-xl shadow-sm transition active:scale-95 text-[11px] uppercase tracking-wide shrink-0">
+                                Áp Dụng &amp; Review
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
                 <!-- Đóng gói lại thành .tendies mới -->
                 <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card min-w-0">
                     <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">2. Rà Soát &amp; Đóng Gói .tendies Mới</h3>
-                        <span id="te-modified-badge" class="text-[10px] font-bold text-slate-300 bg-slate-700/60 px-2.5 py-0.5 rounded-full border border-slate-600/50">0 ảnh đã thay</span>
+                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">2. &amp; Đóng Gói .tendies Mới</h3>
+                        <span id="te-modified-badge" class="text-[10px] font-bold text-slate-300 bg-slate-700/60 px-2.5 py-0.5 rounded-full border border-slate-600/50">0 thay đổi</span>
                     </div>
 
                     <div id="te-audit-box" class="mt-3 bg-slate-900/40 border border-slate-600/40 rounded-xl p-3.5 text-[11px] text-slate-300 space-y-1 tendies-edit-preview"></div>
 
-                    <!-- Phần chỉ định / đổi mã UUID của gói .tendies -->
                     <div class="mt-4">
                         <div class="flex items-center justify-between gap-2 mb-1.5">
                             <label for="te-uuid-input" class="block text-[11px] font-bold text-slate-300 uppercase">Mã Định Danh Gói (UUID / ID)</label>
@@ -79,7 +132,6 @@
                             </div>
                         </div>
                         <input id="te-uuid-input" type="text" placeholder="Không phát hiện UUID trong gói" class="tendies-edit-input w-full bg-slate-900/60 border border-slate-600/60 rounded-xl px-3.5 py-2.5 text-[11.5px] font-mono text-slate-200 outline-none focus:border-blue-500" />
-                        <p class="text-[10px] text-slate-500 italic mt-1 mb-0">Mỗi file .tendies có một mã UUID riêng; giữ nguyên để ghi đè gói cũ hoặc bấm "Đổi UUID mới" để cài song song.</p>
                     </div>
 
                     <div class="mt-4">
@@ -102,7 +154,7 @@
             <div class="lg:col-span-5 lg:sticky lg:top-6 min-w-0">
                 <div class="bg-slate-800/90 backdrop-blur-md p-4 sm:p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-edit-card">
                     <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
-                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Review Thời Gian Thực</h3>
+                        <h3 class="font-bold text-slate-200 text-[13px] uppercase">Review</h3>
                         <span class="text-[10px] font-bold text-green-400 bg-green-900/20 px-2.5 py-0.5 rounded-full border border-green-500/30 uppercase">Live Preview</span>
                     </div>
 

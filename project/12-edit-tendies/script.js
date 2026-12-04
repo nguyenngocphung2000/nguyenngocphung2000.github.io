@@ -47,6 +47,20 @@ export function init() {
   const exportBtn = document.getElementById("te-btn-export");
   const exportStatus = document.getElementById("te-export-status");
 
+  const modeBasicBtn = document.getElementById("te-mode-basic");
+  const modeAnimBtn = document.getElementById("te-mode-anim");
+  const panelBasic = document.getElementById("te-panel-basic");
+  const panelAnim = document.getElementById("te-panel-anim");
+  const animEmpty = document.getElementById("te-anim-empty");
+  const animEditor = document.getElementById("te-anim-editor");
+  const animFileSelect = document.getElementById("te-anim-file-select");
+  const animScopeTabs = document.querySelectorAll(".te-scope-tab");
+  const animCodeTextarea = document.getElementById("te-anim-code");
+  const animApplyBtn = document.getElementById("te-anim-apply");
+  const animResetFileBtn = document.getElementById("te-anim-reset-file");
+  const animModifiedTag = document.getElementById("te-anim-modified-tag");
+  const animStatusEl = document.getElementById("te-anim-status");
+
   const phone = document.getElementById("te-phone");
   const mediaLayer = document.getElementById("te-media-layer");
   const previewNote = document.getElementById("te-preview-note");
@@ -69,6 +83,8 @@ export function init() {
   let extraObjectUrls = [];
   let categoryMap = { Locked: [], Unlock: [], Sleep: [] };
   let parsedScenes = null;
+  let camlDocs = new Map(); // path -> { path, doc, origText, currentText, modified }
+  let currentAnimScope = "ALL"; // "ALL" | "Locked" | "Unlock" | "Sleep"
   let fallbackMedia = { videoPath: null, frameSeqPaths: null, staticPath: null };
   let activeSceneController = null;
   let currentPreviewState = "Locked";
@@ -1017,7 +1033,12 @@ export function init() {
     for (const item of assetStore.values()) {
       if (item.modified) modifiedCount++;
     }
-    modifiedBadge.textContent = `${modifiedCount} ảnh đã thay`;
+    let camlModCount = 0;
+    for (const c of camlDocs.values()) {
+      if (c.modified) camlModCount++;
+    }
+    const totalChanges = modifiedCount + camlModCount;
+    modifiedBadge.textContent = `${totalChanges} thay đổi`;
     modifiedBadge.className =
       modifiedCount > 0
         ? "text-[10px] font-bold text-amber-300 bg-amber-900/30 px-2.5 py-0.5 rounded-full border border-amber-500/40"
@@ -1091,14 +1112,19 @@ export function init() {
         });
       }
 
+      camlDocs.clear();
       const camlPaths = allPaths.filter((p) => /\/main\.caml$/i.test(p));
       const scenes = [];
       for (const cp of camlPaths) {
         try {
-          const text = await zip.files[cp].async("text");
-          if (!/<CALayer\b/i.test(text)) continue;
-          const sc = parseCamlXml(text, cp, allPaths);
-          if (sc.layers.length) scenes.push(sc);
+          const xmlText = await zip.files[cp].async("text");
+          if (!/<CALayer\b/i.test(xmlText)) continue;
+          const sc = parseCamlXml(xmlText, cp, allPaths);
+          if (sc.layers.length) {
+            const doc = new DOMParser().parseFromString(xmlText, "application/xml");
+            camlDocs.set(cp, { path: cp, doc, origText: xmlText, currentText: xmlText, modified: false });
+            scenes.push(sc);
+          }
         } catch (e) {
           /* ignore */
         }
@@ -1120,6 +1146,7 @@ export function init() {
       } else {
         parsedScenes = null;
       }
+      buildAnimFileSelector();
 
       const frameSeqPaths = !parsedScenes && !videoPath ? findFrameSequence(imagePaths) : null;
       const preferredStatic = imagePaths.find((p) =>
@@ -1296,6 +1323,237 @@ export function init() {
     });
   }
 
+
+  // ================= Tab Chỉnh Animation: Show & Edit Code CAML =================
+  function formatXmlString(xml) {
+    try {
+      const reg = /(>)(<)(\/*)/g;
+      let formatted = "";
+      let pad = 0;
+      xml = xml.replace(reg, "$1\n$2$3");
+      xml.split("\n").forEach((node) => {
+        let indent = 0;
+        if (node.match(/.+<\/\w[^>]*>$/)) {
+          indent = 0;
+        } else if (node.match(/^<\/\w/)) {
+          if (pad !== 0) pad -= 1;
+        } else if (node.match(/^<\w([^>]*[^\/])?>.*$/)) {
+          indent = 1;
+        } else {
+          indent = 0;
+        }
+        formatted += "  ".repeat(pad) + node.trim() + "\n";
+        pad += indent;
+      });
+      return formatted.trim();
+    } catch {
+      return xml;
+    }
+  }
+
+  function buildAnimFileSelector() {
+    if (!animFileSelect || !animEmpty || !animEditor) return;
+    animFileSelect.innerHTML = "";
+    currentAnimScope = "ALL";
+    animScopeTabs.forEach((b) =>
+      b.classList.toggle("active", b.dataset.scope === "ALL"),
+    );
+
+    if (!parsedScenes || !parsedScenes.scenes.length) {
+      animEmpty.hidden = false;
+      animEditor.hidden = true;
+      return;
+    }
+
+    parsedScenes.scenes.forEach((sc) => {
+      const roleName = /Foreground/i.test(sc.sourceEntry)
+        ? "Foreground"
+        : /Floating/i.test(sc.sourceEntry)
+          ? "Floating"
+          : "Background";
+      const opt = document.createElement("option");
+      opt.value = sc.sourceEntry;
+      opt.textContent = `${roleName} · ${baseNameOf(sc.sourceEntry)} (${sc.layers.length} layer)`;
+      animFileSelect.appendChild(opt);
+    });
+
+    animEmpty.hidden = false;
+    animEmpty.hidden = true;
+    animEditor.hidden = false;
+    loadAnimCodeToEditor();
+  }
+
+  function loadAnimCodeToEditor() {
+    if (!animFileSelect || !animCodeTextarea) return;
+    const cp = animFileSelect.value;
+    const entry = camlDocs.get(cp);
+    if (!entry) return;
+
+    if (animModifiedTag) {
+      animModifiedTag.textContent = entry.modified ? "Đã chỉnh sửa" : "Nguyên bản";
+      animModifiedTag.className = entry.modified
+        ? "text-[10px] font-bold text-amber-300 bg-amber-900/30 px-2.5 py-0.5 rounded-full border border-amber-500/40 uppercase"
+        : "text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30 uppercase";
+    }
+
+    if (currentAnimScope === "ALL") {
+      animCodeTextarea.value = entry.currentText;
+      if (animStatusEl) {
+        animStatusEl.textContent = `Đang hiển thị toàn bộ mã XML của ${baseNameOf(cp)}.`;
+        animStatusEl.className = "text-[11px] text-slate-400";
+      }
+    } else {
+      const states = Array.from(entry.doc.getElementsByTagNameNS("*", "LKState"));
+      const stNode = states.find((s) => s.getAttribute("name") === currentAnimScope);
+      if (stNode) {
+        animCodeTextarea.value = formatXmlString(new XMLSerializer().serializeToString(stNode));
+        if (animStatusEl) {
+          animStatusEl.textContent = `Đang xem khối hiệu ứng trạng thái "${currentAnimScope}".`;
+          animStatusEl.className = "text-[11px] text-slate-400";
+        }
+      } else {
+        animCodeTextarea.value = `<LKState name="${currentAnimScope}">\n  <elements/>\n</LKState>`;
+        if (animStatusEl) {
+          animStatusEl.textContent = `File này chưa có khối <LKState name="${currentAnimScope}"> — bạn có thể viết thêm rồi bấm Áp Dụng.`;
+          animStatusEl.className = "text-[11px] text-amber-300";
+        }
+      }
+    }
+  }
+
+  async function applyAnimCodeChanges() {
+    if (!animFileSelect || !animCodeTextarea) return;
+    const cp = animFileSelect.value;
+    const entry = camlDocs.get(cp);
+    if (!entry) return;
+
+    const rawCode = animCodeTextarea.value.trim();
+    if (!rawCode) throw new Error("Mã XML không được để trống.");
+
+    let updatedText = "";
+    if (currentAnimScope === "ALL") {
+      const testDoc = new DOMParser().parseFromString(rawCode, "application/xml");
+      if (testDoc.querySelector("parsererror") || !testDoc.getElementsByTagNameNS("*", "CALayer").length) {
+        throw new Error("Mã CAML XML không hợp lệ hoặc thiếu thẻ <CALayer>.");
+      }
+      entry.doc = testDoc;
+      updatedText = rawCode;
+    } else {
+      const ns = entry.doc.documentElement.namespaceURI || "http://www.apple.com/CoreAnimation/1.0";
+      const wrapped = rawCode.includes("xmlns=")
+        ? rawCode
+        : rawCode.replace(/^<LKState\b/i, `<LKState xmlns="${ns}"`);
+      const parsedStateDoc = new DOMParser().parseFromString(wrapped, "application/xml");
+      if (parsedStateDoc.querySelector("parsererror") || parsedStateDoc.documentElement.localName !== "LKState") {
+        throw new Error(`Mã <LKState name="${currentAnimScope}"> không hợp lệ.`);
+      }
+
+      const doc = entry.doc;
+      const imported = doc.importNode(parsedStateDoc.documentElement, true);
+      const states = Array.from(doc.getElementsByTagNameNS("*", "LKState"));
+      const existing = states.find((s) => s.getAttribute("name") === currentAnimScope);
+
+      if (existing && existing.parentNode) {
+        existing.parentNode.replaceChild(imported, existing);
+      } else {
+        let statesContainer = Array.from(doc.getElementsByTagNameNS("*", "states"))[0];
+        if (!statesContainer) {
+          const rootLayer = Array.from(doc.getElementsByTagNameNS("*", "CALayer"))[0];
+          statesContainer = doc.createElementNS(ns, "states");
+          rootLayer.appendChild(statesContainer);
+        }
+        statesContainer.appendChild(imported);
+      }
+      updatedText = new XMLSerializer().serializeToString(doc);
+    }
+
+    entry.currentText = updatedText;
+    entry.modified = updatedText !== entry.origText;
+
+    const allPaths = Array.from(assetStore.keys());
+    const idx = parsedScenes.scenes.findIndex((s) => s.sourceEntry === cp);
+    if (idx >= 0) {
+      parsedScenes.scenes[idx] = parseCamlXml(updatedText, cp, allPaths);
+      parsedScenes.layers = parsedScenes.scenes.flatMap((s) => s.layers);
+    }
+
+    const targetPreviewState =
+      currentAnimScope !== "ALL" ? currentAnimScope : currentPreviewState;
+    await renderLivePreview();
+    if (activeSceneController && targetPreviewState !== "Locked") {
+      activeSceneController.applyState(targetPreviewState, true);
+    }
+    loadAnimCodeToEditor();
+    updateAuditSummary();
+  }
+
+  if (modeBasicBtn && modeAnimBtn && panelBasic && panelAnim) {
+    modeBasicBtn.addEventListener("click", () => {
+      modeBasicBtn.classList.add("active");
+      modeAnimBtn.classList.remove("active");
+      panelBasic.hidden = false;
+      panelAnim.hidden = true;
+    });
+    modeAnimBtn.addEventListener("click", () => {
+      modeAnimBtn.classList.add("active");
+      modeBasicBtn.classList.remove("active");
+      panelAnim.hidden = false;
+      panelBasic.hidden = true;
+    });
+  }
+
+  if (animFileSelect) {
+    animFileSelect.addEventListener("change", loadAnimCodeToEditor);
+  }
+
+  animScopeTabs.forEach((btn) => {
+    btn.addEventListener("click", () => {
+      currentAnimScope = btn.dataset.scope;
+      animScopeTabs.forEach((b) =>
+        b.classList.toggle("active", b.dataset.scope === currentAnimScope),
+      );
+      loadAnimCodeToEditor();
+      if (activeSceneController && currentAnimScope !== "ALL") {
+        activeSceneController.applyState(currentAnimScope, true);
+      }
+    });
+  });
+
+  if (animApplyBtn) {
+    animApplyBtn.addEventListener("click", async () => {
+      try {
+        await applyAnimCodeChanges();
+        animStatusEl.textContent = "Đã áp dụng code mới lên Review thời gian thực!";
+        animStatusEl.className = "text-[11px] text-green-400";
+      } catch (err) {
+        animStatusEl.textContent = err?.message || "Lỗi phân tích XML.";
+        animStatusEl.className = "text-[11px] text-red-400";
+      }
+    });
+  }
+
+  if (animResetFileBtn) {
+    animResetFileBtn.addEventListener("click", async () => {
+      const cp = animFileSelect?.value;
+      const entry = camlDocs.get(cp);
+      if (!entry) return;
+      entry.currentText = entry.origText;
+      entry.doc = new DOMParser().parseFromString(entry.origText, "application/xml");
+      entry.modified = false;
+      const allPaths = Array.from(assetStore.keys());
+      const idx = parsedScenes.scenes.findIndex((s) => s.sourceEntry === cp);
+      if (idx >= 0) {
+        parsedScenes.scenes[idx] = parseCamlXml(entry.origText, cp, allPaths);
+        parsedScenes.layers = parsedScenes.scenes.flatMap((s) => s.layers);
+      }
+      await renderLivePreview();
+      loadAnimCodeToEditor();
+      updateAuditSummary();
+      animStatusEl.textContent = "Đã khôi phục nguyên bản file hiệu ứng.";
+      animStatusEl.className = "text-[11px] text-slate-300";
+    });
+  }
+
   exportBtn.addEventListener("click", async () => {
     if (!currentZip) return;
     exportBtn.disabled = true;
@@ -1307,6 +1565,12 @@ export function init() {
         if (item.modified) {
           const buf = await item.currentBlob.arrayBuffer();
           currentZip.file(path, buf);
+        }
+      }
+      for (const [cp, camlEntry] of camlDocs.entries()) {
+        if (camlEntry.modified) {
+          const serialized = new XMLSerializer().serializeToString(camlEntry.doc);
+          currentZip.file(cp, serialized);
         }
       }
 
