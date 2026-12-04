@@ -31,6 +31,7 @@ export function init() {
   let activeObjectUrls = [];
   let activeObservers = [];
   let activeRunId = 0;
+  let nestedQueue = Promise.resolve();
   const clockNodes = [];
 
   function registerUrl(url) {
@@ -186,7 +187,7 @@ export function init() {
       const dec = new TextDecoder("utf-8");
       const entries = [];
       let p = 0;
-      for (let i = 0; i < cdEntries && p + 46 <= cd.byteLength; i++) {
+      while (p + 46 <= cd.byteLength) {
         if (cd.getUint32(p, true) !== 0x02014b50) break;
         const compMethod = cd.getUint16(p + 10, true);
         let compSize = cd.getUint32(p + 20, true);
@@ -524,16 +525,6 @@ export function init() {
     }
     return entries.find(matches) || null;
   }
-  function parseColorCss(val) {
-    const m = nums(val);
-    if (m.length < 3) return null;
-    const r = Math.round(clamp01(m[0]) * 255);
-    const g = Math.round(clamp01(m[1]) * 255);
-    const b = Math.round(clamp01(m[2]) * 255);
-    const a = m.length >= 4 ? clamp01(m[3]) : 1;
-    if (a <= 0) return null;
-    return `rgba(${r}, ${g}, ${b}, ${a})`;
-  }
   function mapBlendMode(name) {
     const n = String(name || "").toLowerCase();
     if (!n) return "";
@@ -598,12 +589,6 @@ export function init() {
     const p = pair(attr(el, "position", "0 0"));
     const ap = pair(attr(el, "anchorPoint", "0.5 0.5"), 0.5, 0.5);
 
-    let bgColor = attr(el, "backgroundColor", null);
-    if (!bgColor) {
-      const bgNode = first(el, "backgroundColor");
-      if (bgNode) bgColor = attr(bgNode, "value", bgNode.textContent || null);
-    }
-
     const uniformScale = attr(el, "transform.scale", null);
     const tScale = parseScaleFromTransform(attr(el, "transform", null));
     const baseScale = uniformScale !== null ? num(uniformScale, 1) : 1;
@@ -650,7 +635,6 @@ export function init() {
       hidden:
         attr(el, "hidden", "0") === "1" ||
         attr(el, "hidden", "false") === "true",
-      backgroundColor: bgColor ? parseColorCss(bgColor) : null,
       blendMode: mapBlendMode(attr(el, "compositingFilter", "")),
       blurRadius,
       caplayKind: attr(el, "caplayKind", ""),
@@ -977,10 +961,6 @@ export function init() {
       const el = document.createElement("div");
       el.className = "scene-layer";
       el.dataset.layerId = layer.id;
-      if (layer.backgroundColor) {
-        el.style.backgroundColor = layer.backgroundColor;
-        renderedVisualCount++;
-      }
       if (layer.blendMode) {
         el.style.mixBlendMode = layer.blendMode;
       }
@@ -1751,26 +1731,30 @@ export function init() {
           const archEntry = nestedArchives[i];
           const placeholder = document.createElement("div");
           placeholder.className = "col-span-full";
+          placeholder.innerHTML = `<div class="flex items-center gap-2 text-[12px] text-slate-400 bg-slate-800/40 border border-slate-700/50 rounded-2xl p-3.5"><span class="font-mono">${escapeHtml(archEntry.name)} (${fmtSize(archEntry.uncompSize)})</span></div>`;
           grid.appendChild(placeholder);
 
           let loaded = false;
-          const loadNested = async () => {
+          const loadNested = () => {
             if (loaded || runId !== activeRunId) return;
             loaded = true;
-            placeholder.innerHTML = `<div class="flex items-center gap-2 text-[12px] text-slate-400 bg-slate-800/60 border border-slate-600/50 rounded-2xl p-3.5"><span class="tendies-spinner"></span><span>Đang mở ${escapeHtml(archEntry.name)} (${fmtSize(archEntry.uncompSize)})…</span></div>`;
-            try {
-              const innerBlob = await zip.extract(archEntry);
+            nestedQueue = nestedQueue.then(async () => {
               if (runId !== activeRunId) return;
-              placeholder.innerHTML = "";
-              await renderArchiveSection(
-                innerBlob,
-                archEntry.name,
-                placeholder,
-                runId,
-              );
-            } catch (innerErr) {
-              placeholder.innerHTML = `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5">Không mở được ${escapeHtml(archEntry.name)} — ${escapeHtml(innerErr.message || "lỗi giải nén")}.</div>`;
-            }
+              placeholder.innerHTML = `<div class="flex items-center gap-2 text-[12px] text-slate-400 bg-slate-800/60 border border-slate-600/50 rounded-2xl p-3.5"><span class="tendies-spinner"></span><span>Đang mở ${escapeHtml(archEntry.name)} (${fmtSize(archEntry.uncompSize)})…</span></div>`;
+              try {
+                const innerBlob = await zip.extract(archEntry);
+                if (runId !== activeRunId) return;
+                placeholder.innerHTML = "";
+                await renderArchiveSection(
+                  innerBlob,
+                  archEntry.name,
+                  placeholder,
+                  runId,
+                );
+              } catch (innerErr) {
+                placeholder.innerHTML = `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5">Không mở được ${escapeHtml(archEntry.name)} — ${escapeHtml(innerErr.message || "lỗi giải nén")}.</div>`;
+              }
+            });
           };
 
           const nestedIo = new IntersectionObserver(
@@ -1815,6 +1799,7 @@ export function init() {
 
   async function processFiles(files) {
     const runId = ++activeRunId;
+    nestedQueue = Promise.resolve();
     activeObservers.forEach((io) => io.disconnect());
     activeObservers = [];
     activeObjectUrls.forEach((u) => URL.revokeObjectURL(u));
