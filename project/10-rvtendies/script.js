@@ -42,10 +42,14 @@ export function init() {
   }
 
   // ---------- interaction wiring ----------
-  dropzone.addEventListener("click", () => fileInput.click());
+  dropzone.addEventListener("click", () => {
+    fileInput.value = "";
+    fileInput.click();
+  });
   dropzone.addEventListener("keydown", (e) => {
     if (e.key === "Enter" || e.key === " ") {
       e.preventDefault();
+      fileInput.value = "";
       fileInput.click();
     }
   });
@@ -67,7 +71,6 @@ export function init() {
   });
   fileInput.addEventListener("change", (e) => {
     const files = Array.from(e.target.files || []);
-    fileInput.value = "";
     if (files.length) processFiles(files);
   });
 
@@ -109,6 +112,17 @@ export function init() {
       '"': "&quot;",
       "'": "&#39;",
     }[c]));
+  }
+
+  async function readAllChunks(readableStream) {
+    const reader = readableStream.getReader();
+    const chunks = [];
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      if (value) chunks.push(value);
+    }
+    return chunks;
   }
 
   // ================= Lightweight streaming ZIP reader =================
@@ -224,8 +238,9 @@ export function init() {
     }
 
     async extract(entry, mimeType = "") {
+      const type = mimeType || mimeFor(entry.name);
       if (entry.uncompSize === 0 || entry.compSize === 0) {
-        return new Blob([], { type: mimeType || mimeFor(entry.name) });
+        return new Blob([], type ? { type } : undefined);
       }
       const headBuf = await this.file
         .slice(entry.localOffset, entry.localOffset + 30)
@@ -237,13 +252,15 @@ export function init() {
       const nameLen = head.getUint16(26, true);
       const extraLen = head.getUint16(28, true);
       const dataStart = entry.localOffset + 30 + nameLen + extraLen;
-      const type = mimeType || mimeFor(entry.name);
       const compressedBlob = this.file.slice(
         dataStart,
         dataStart + entry.compSize,
-        type,
       );
-      if (entry.compMethod === 0) return compressedBlob;
+      if (entry.compMethod === 0) {
+        return type
+          ? this.file.slice(dataStart, dataStart + entry.compSize, type)
+          : compressedBlob;
+      }
       if (entry.compMethod === 8) {
         if (typeof DecompressionStream === "undefined") {
           throw new Error(
@@ -253,8 +270,8 @@ export function init() {
         const stream = compressedBlob
           .stream()
           .pipeThrough(new DecompressionStream("deflate-raw"));
-        const rawBlob = await new Response(stream).blob();
-        return type ? new Blob([rawBlob], { type }) : rawBlob;
+        const chunks = await readAllChunks(stream);
+        return new Blob(chunks, type ? { type } : undefined);
       }
       throw new Error(
         "Kiểu nén không được hỗ trợ (method " + entry.compMethod + ").",
@@ -1032,10 +1049,10 @@ export function init() {
       } else {
         const imgEntry = findImageByHint(scene.entries, layer.image, sceneDir);
         if (imgEntry) {
-          renderedVisualCount++;
           const p = zip
             .extract(imgEntry)
             .then((blob) => {
+              renderedVisualCount++;
               const url = URL.createObjectURL(blob);
               registerUrl(url);
               const img = document.createElement("img");
@@ -1732,26 +1749,42 @@ export function init() {
         for (let i = 0; i < nestedArchives.length; i++) {
           if (runId !== activeRunId) return;
           const archEntry = nestedArchives[i];
-          setStatus(
-            `<span class="tendies-spinner"></span><span>Đang mở gói con ${i + 1}/${nestedArchives.length}: ${escapeHtml(archEntry.name.split("/").pop())}…</span>`,
+          const placeholder = document.createElement("div");
+          placeholder.className = "col-span-full";
+          grid.appendChild(placeholder);
+
+          let loaded = false;
+          const loadNested = async () => {
+            if (loaded || runId !== activeRunId) return;
+            loaded = true;
+            placeholder.innerHTML = `<div class="flex items-center gap-2 text-[12px] text-slate-400 bg-slate-800/60 border border-slate-600/50 rounded-2xl p-3.5"><span class="tendies-spinner"></span><span>Đang mở ${escapeHtml(archEntry.name)} (${fmtSize(archEntry.uncompSize)})…</span></div>`;
+            try {
+              const innerBlob = await zip.extract(archEntry);
+              if (runId !== activeRunId) return;
+              placeholder.innerHTML = "";
+              await renderArchiveSection(
+                innerBlob,
+                archEntry.name,
+                placeholder,
+                runId,
+              );
+            } catch (innerErr) {
+              placeholder.innerHTML = `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5">Không mở được ${escapeHtml(archEntry.name)} — ${escapeHtml(innerErr.message || "lỗi giải nén")}.</div>`;
+            }
+          };
+
+          const nestedIo = new IntersectionObserver(
+            (list) => {
+              if (list[0].isIntersecting) {
+                nestedIo.disconnect();
+                loadNested();
+              }
+            },
+            { rootMargin: "300px 0px" },
           );
-          try {
-            const innerBlob = await zip.extract(archEntry);
-            await renderArchiveSection(
-              innerBlob,
-              archEntry.name,
-              parentEl,
-              runId,
-            );
-          } catch (innerErr) {
-            grid.insertAdjacentHTML(
-              "beforeend",
-              `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5">Không mở được ${escapeHtml(archEntry.name)} — ${escapeHtml(innerErr.message || "lỗi giải nén")}.</div>`,
-            );
-          }
-          await yieldFrame();
+          nestedIo.observe(placeholder);
+          activeObservers.push(nestedIo);
         }
-        if (grid.children.length === 0) section.remove();
         return;
       }
 
