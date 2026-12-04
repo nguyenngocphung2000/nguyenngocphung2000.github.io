@@ -6,20 +6,39 @@ export function init() {
 
   if (!dropzone || !fileInput || !statusEl || !resultsEl) return;
 
-  const IMAGE_EXT = ["png", "jpg", "jpeg", "webp"];
+  const IMAGE_EXT = ["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "svg"];
   const VIDEO_EXT = ["mp4", "mov", "m4v"];
   const MAX_FRAMES = 145;
-  const FRAME_CONCURRENCY = 6;
+  const FRAME_CONCURRENCY = 4;
 
   const LAYERED_STATE_NAMES = ["Locked", "Unlock", "Sleep"];
-  const LAYERED_IMG_EXT = ["png", "jpg", "jpeg", "webp"];
+  const LAYERED_IMG_EXT = ["png", "jpg", "jpeg", "webp", "gif", "avif", "bmp", "svg"];
+
+  const MIME_BY_EXT = {
+    png: "image/png",
+    jpg: "image/jpeg",
+    jpeg: "image/jpeg",
+    webp: "image/webp",
+    gif: "image/gif",
+    avif: "image/avif",
+    bmp: "image/bmp",
+    svg: "image/svg+xml",
+    mp4: "video/mp4",
+    m4v: "video/mp4",
+    mov: "video/quicktime",
+  };
 
   let activeObjectUrls = [];
   let activeObservers = [];
+  let activeRunId = 0;
   const clockNodes = [];
 
   function registerUrl(url) {
     activeObjectUrls.push(url);
+  }
+
+  function yieldFrame() {
+    return new Promise((resolve) => setTimeout(resolve, 0));
   }
 
   // ---------- interaction wiring ----------
@@ -48,6 +67,7 @@ export function init() {
   });
   fileInput.addEventListener("change", (e) => {
     const files = Array.from(e.target.files || []);
+    fileInput.value = "";
     if (files.length) processFiles(files);
   });
 
@@ -67,6 +87,10 @@ export function init() {
       .toLowerCase()
       .match(/\.([a-z0-9]+)$/);
     return m ? m[1] : "";
+  }
+
+  function mimeFor(name) {
+    return MIME_BY_EXT[extOf(name)] || "";
   }
 
   function fmtSize(bytes) {
@@ -137,6 +161,10 @@ export function init() {
         }
       }
 
+      if (cdOffset < 0 || cdSize <= 0 || cdOffset + cdSize > size) {
+        throw new Error("Mục lục ZIP (Central Directory) không hợp lệ.");
+      }
+
       const cdBuf = await this.file
         .slice(cdOffset, cdOffset + cdSize)
         .arrayBuffer();
@@ -154,6 +182,7 @@ export function init() {
         const commentLen = cd.getUint16(p + 32, true);
         let localOffset = cd.getUint32(p + 42, true);
         const nameStart = p + 46;
+        if (nameStart + nameLen > cd.byteLength) break;
         const name = dec.decode(new Uint8Array(cdBuf, nameStart, nameLen));
 
         if (
@@ -162,21 +191,21 @@ export function init() {
           localOffset === 0xffffffff
         ) {
           let ep = nameStart + nameLen;
-          const extraEnd = ep + extraLen;
+          const extraEnd = Math.min(cd.byteLength, ep + extraLen);
           while (ep + 4 <= extraEnd) {
             const id = cd.getUint16(ep, true);
             const sz = cd.getUint16(ep + 2, true);
-            if (id === 0x0001) {
+            if (id === 0x0001 && ep + 4 + sz <= extraEnd) {
               let q = ep + 4;
-              if (uncompSize === 0xffffffff) {
+              if (uncompSize === 0xffffffff && q + 8 <= ep + 4 + sz) {
                 uncompSize = Number(cd.getBigUint64(q, true));
                 q += 8;
               }
-              if (compSize === 0xffffffff) {
+              if (compSize === 0xffffffff && q + 8 <= ep + 4 + sz) {
                 compSize = Number(cd.getBigUint64(q, true));
                 q += 8;
               }
-              if (localOffset === 0xffffffff) {
+              if (localOffset === 0xffffffff && q + 8 <= ep + 4 + sz) {
                 localOffset = Number(cd.getBigUint64(q, true));
                 q += 8;
               }
@@ -194,19 +223,25 @@ export function init() {
       return entries;
     }
 
-    async extract(entry) {
+    async extract(entry, mimeType = "") {
+      if (entry.uncompSize === 0 || entry.compSize === 0) {
+        return new Blob([], { type: mimeType || mimeFor(entry.name) });
+      }
       const headBuf = await this.file
         .slice(entry.localOffset, entry.localOffset + 30)
         .arrayBuffer();
+      if (headBuf.byteLength < 30) throw new Error("Local header bị cắt.");
       const head = new DataView(headBuf);
       if (head.getUint32(0, true) !== 0x04034b50)
         throw new Error("Local header hỏng.");
       const nameLen = head.getUint16(26, true);
       const extraLen = head.getUint16(28, true);
       const dataStart = entry.localOffset + 30 + nameLen + extraLen;
+      const type = mimeType || mimeFor(entry.name);
       const compressedBlob = this.file.slice(
         dataStart,
         dataStart + entry.compSize,
+        type,
       );
       if (entry.compMethod === 0) return compressedBlob;
       if (entry.compMethod === 8) {
@@ -218,7 +253,8 @@ export function init() {
         const stream = compressedBlob
           .stream()
           .pipeThrough(new DecompressionStream("deflate-raw"));
-        return await new Response(stream).blob();
+        const rawBlob = await new Response(stream).blob();
+        return type ? new Blob([rawBlob], { type }) : rawBlob;
       }
       throw new Error(
         "Kiểu nén không được hỗ trợ (method " + entry.compMethod + ").",
@@ -226,7 +262,7 @@ export function init() {
     }
 
     async extractText(entry) {
-      return (await this.extract(entry)).text();
+      return (await this.extract(entry, "text/plain")).text();
     }
   }
 
@@ -262,39 +298,88 @@ export function init() {
   }
 
   // ---------- grouping ----------
+  function cleanEntries(rawEntries) {
+    return rawEntries.filter((e) => {
+      const base = e.name.split("/").pop();
+      return (
+        !e.name.startsWith("__MACOSX/") &&
+        !e.name.includes("/__MACOSX/") &&
+        base !== ".DS_Store" &&
+        !base.startsWith("._")
+      );
+    });
+  }
+
   function detectGroups(entries) {
-    const groups = new Map();
-    for (const entry of entries) {
-      const parts = entry.name.split("/").filter(Boolean);
-      let key, type;
+    // Strip a single redundant top-level wrapper folder when a ZIP wraps everything inside one directory
+    let working = entries.map((e) => ({
+      entry: e,
+      parts: e.name.split("/").filter(Boolean),
+    }));
+
+    while (working.length > 0) {
+      const firstSeg = working[0].parts[0];
+      if (!firstSeg) break;
+      const allSameRoot = working.every(
+        (w) => w.parts.length >= 2 && w.parts[0] === firstSeg,
+      );
+      if (!allSameRoot) break;
       if (
-        parts.length >= 2 &&
-        /^(container|descriptor|descriptors)/i.test(parts[0])
+        /^(container|descriptor|descriptors)/i.test(firstSeg) ||
+        /\.ca$/i.test(firstSeg)
       ) {
-        type = /container/i.test(parts[0]) ? "Container" : "Descriptor";
-        if (/ordered/i.test(parts[0])) type += " · Ordered";
-        key = parts[0] + "/" + parts[1];
+        break;
+      }
+      // Only unwrap if there are deeper subfolders inside (e.g. descriptors/... or multiple sub-wallpapers)
+      const hasSubdirs = working.some((w) => w.parts.length >= 3);
+      if (!hasSubdirs) break;
+      working = working.map((w) => ({
+        entry: w.entry,
+        parts: w.parts.slice(1),
+      }));
+    }
+
+    const groups = new Map();
+    for (const { entry, parts } of working) {
+      let key, type, label;
+      const containerIdx = parts.findIndex((p) =>
+        /^(container|descriptor|descriptors)/i.test(p),
+      );
+      if (containerIdx >= 0 && parts.length >= containerIdx + 2) {
+        const cName = parts[containerIdx];
+        type = /container/i.test(cName) ? "Container" : "Descriptor";
+        if (/ordered/i.test(cName)) type += " · Ordered";
+        key = parts.slice(0, containerIdx + 2).join("/");
+        label = parts[containerIdx + 1];
+      } else if (parts.length >= 2 && /\.ca$/i.test(parts[0])) {
+        // Root-level .ca bundles (e.g. Background.ca + Floating.ca) belong to one scene
+        key = "__root_ca__";
+        type = "Layered";
+        label = "Wallpaper";
       } else if (parts.length >= 2) {
         key = parts[0];
         type = "Nhóm";
+        label = parts[0];
       } else {
         key = "__root__";
         type = "Tệp gốc";
+        label = parts[0] || entry.name;
       }
-      if (!groups.has(key))
+      if (!groups.has(key)) {
         groups.set(key, {
           key,
           type,
-          label: parts.length >= 2 ? parts[1] : parts[0],
+          label,
           files: [],
         });
+      }
       groups.get(key).files.push(entry);
     }
     return Array.from(groups.values());
   }
 
   function findFrameSequence(files) {
-    const pattern = /^(.*?)(\d+)\.(png|jpg|jpeg|webp)$/i;
+    const pattern = /^(.*?)(\d+)\.(png|jpg|jpeg|webp|gif|avif)$/i;
     const buckets = new Map();
     for (const f of files) {
       const ext = extOf(f.name);
@@ -402,20 +487,38 @@ export function init() {
     if (/Background/i.test(n)) return 0;
     return 1;
   }
-  function findImageByHint(entries, hint) {
+  function findImageByHint(entries, hint, sceneDir = "") {
     if (!hint) return null;
-    const clean = String(hint)
-      .replace(/^.*[\\/]/, "")
-      .toLowerCase();
-    return (
-      entries.find((e) => {
-        const n = e.name.toLowerCase();
-        return (
-          LAYERED_IMG_EXT.includes(extOf(n)) &&
-          (n.endsWith("/" + clean) || n === clean || n.includes("/" + clean))
-        );
-      }) || null
-    );
+    const raw = String(hint).replace(/\\/g, "/").toLowerCase();
+    const clean = raw.replace(/^.*\//, "");
+    const matches = (e) => {
+      const n = e.name.toLowerCase();
+      return (
+        LAYERED_IMG_EXT.includes(extOf(n)) &&
+        (n.endsWith("/" + raw) ||
+          n === raw ||
+          n.endsWith("/" + clean) ||
+          n === clean)
+      );
+    };
+    if (sceneDir) {
+      const dirPrefix = sceneDir.toLowerCase() + "/";
+      const inSameDir = entries.find(
+        (e) => e.name.toLowerCase().startsWith(dirPrefix) && matches(e),
+      );
+      if (inSameDir) return inSameDir;
+    }
+    return entries.find(matches) || null;
+  }
+  function parseColorCss(val) {
+    const m = nums(val);
+    if (m.length < 3) return null;
+    const r = Math.round(clamp01(m[0]) * 255);
+    const g = Math.round(clamp01(m[1]) * 255);
+    const b = Math.round(clamp01(m[2]) * 255);
+    const a = m.length >= 4 ? clamp01(m[3]) : 1;
+    if (a <= 0) return null;
+    return `rgba(${r}, ${g}, ${b}, ${a})`;
   }
   function emptyVisual(layer) {
     return {
@@ -426,12 +529,28 @@ export function init() {
       rotationX: layer.rotationX,
       rotationY: layer.rotationY,
       z: layer.z,
+      hidden: layer.hidden,
     };
+  }
+  function sameVisual(a, b) {
+    return (
+      a.position[0] === b.position[0] &&
+      a.position[1] === b.position[1] &&
+      a.bounds[0] === b.bounds[0] &&
+      a.bounds[1] === b.bounds[1] &&
+      a.opacity === b.opacity &&
+      a.rotation === b.rotation &&
+      a.rotationX === b.rotationX &&
+      a.rotationY === b.rotationY &&
+      a.z === b.z &&
+      a.hidden === b.hidden
+    );
   }
   function parseLayerAttr(el) {
     const r = rect(attr(el, "bounds", "0 0 0 0"));
     const p = pair(attr(el, "position", "0 0"));
     const ap = pair(attr(el, "anchorPoint", "0.5 0.5"), 0.5, 0.5);
+    const bgAttr = attr(el, "backgroundColor", null);
     return {
       id: attr(el, "id", ""),
       name: attr(el, "name", attr(el, "id", "layer")),
@@ -445,7 +564,10 @@ export function init() {
       rotationX: num(attr(el, "transform.rotation.x", "0")),
       rotationY: num(attr(el, "transform.rotation.y", "0")),
       geometryFlipped: attr(el, "geometryFlipped", "0") === "1",
-      hidden: attr(el, "hidden", "0") === "1",
+      hidden:
+        attr(el, "hidden", "0") === "1" ||
+        attr(el, "hidden", "false") === "true",
+      backgroundColor: bgAttr ? parseColorCss(bgAttr) : null,
       caplayKind: attr(el, "caplayKind", ""),
       caplayFrameCount: Math.max(
         0,
@@ -463,10 +585,20 @@ export function init() {
       order: 0,
     };
   }
+  function parseScalarVal(raw) {
+    if (raw === null || raw === undefined) return null;
+    const s = String(raw).trim().toLowerCase();
+    if (s === "true") return 1;
+    if (s === "false") return 0;
+    const n = Number(raw);
+    return Number.isFinite(n) ? n : null;
+  }
   function parseStateValue(node) {
     const v = first(node, "value");
-    if (!v) return null;
-    return num(attr(v, "value", "0"), 0);
+    if (v) {
+      return parseScalarVal(attr(v, "value", v.textContent || null));
+    }
+    return parseScalarVal(attr(node, "value", null));
   }
   function setKeyPath(target, keyPath, value) {
     if (value === null || value === undefined) return;
@@ -502,6 +634,15 @@ export function init() {
         target.hidden = !!value;
         break;
     }
+  }
+
+  function hasAncestorCALayer(el) {
+    let cur = el.parentElement;
+    while (cur) {
+      if (cur.localName === "CALayer") return true;
+      cur = cur.parentElement;
+    }
+    return false;
   }
 
   function parseCamlXml(text, sourceName, entries) {
@@ -545,12 +686,20 @@ export function init() {
       const layer = parseLayerAttr(el);
       layer.parentId = parentId;
       layer.order = order++;
-      byId.set(layer.id, layer);
+      if (layer.id) byId.set(layer.id, layer);
+
       const contents = first(el, "contents");
-      const cg =
-        contents &&
-        Array.from(contents.children).find((x) => x.localName === "CGImage");
-      if (cg) layer.image = attr(cg, "src", null);
+      if (contents) {
+        const cg = Array.from(contents.children).find(
+          (x) => x.localName === "CGImage",
+        );
+        if (cg) {
+          layer.image = attr(cg, "src", null);
+        } else {
+          layer.image = attr(contents, "src", null);
+        }
+      }
+
       const animations = first(el, "animations");
       if (animations) {
         for (const a of direct(animations, "animation")) {
@@ -565,7 +714,7 @@ export function init() {
       return layer;
     }
 
-    const top = layerNodes.filter((el) => !el.parentElement?.closest("CALayer"));
+    const top = layerNodes.filter((el) => !hasAncestorCALayer(el));
     for (const el of top) roots.push(parseLayer(el, null));
 
     for (const state of Array.from(doc.getElementsByTagNameNS("*", "LKState"))) {
@@ -592,8 +741,10 @@ export function init() {
     for (const l of byId.values())
       for (const st of Object.keys(l.states)) states[st] = true;
 
+    const lastSlash = sourceName.lastIndexOf("/");
     return {
       sourceEntry: sourceName,
+      sourceDir: lastSlash >= 0 ? sourceName.slice(0, lastSlash) : "",
       width: rb.w || 390,
       height: rb.h || 844,
       rootFlipped: rootLayer
@@ -608,14 +759,15 @@ export function init() {
   }
 
   async function parseLayeredPackage(zip, entries) {
-    const candidates = entries.filter((e) => /\/main\.caml$/i.test(e.name));
+    const candidates = entries.filter((e) => /\/main\.caml$/i.test(e.name) || /^main\.caml$/i.test(e.name));
     const parsed = [];
     for (const e of candidates) {
       try {
         const text = await zip.extractText(e);
         if (!/<CALayer\b/i.test(text)) continue;
         const scene = parseCamlXml(text, e.name, entries);
-        if (scene.layers.length) parsed.push(scene);
+        if (scene.layers.length || scene.roots.length) parsed.push(scene);
+        await yieldFrame();
       } catch (err) {
         /* keep parsing other scenes */
       }
@@ -630,12 +782,11 @@ export function init() {
     const visualStates = new Set();
     for (const sc of parsed) {
       for (const l of sc.layers) {
+        const base = emptyVisual(l);
         for (const state of LAYERED_STATE_NAMES) {
           const sv = l.states?.[state]?.value;
           if (!sv) continue;
-          const base = emptyVisual(l);
-          if (JSON.stringify(sv) !== JSON.stringify(base))
-            visualStates.add(state);
+          if (!sameVisual(sv, base)) visualStates.add(state);
         }
       }
     }
@@ -677,8 +828,9 @@ export function init() {
     const x = num(v.position?.[0], 0) * sx;
     const y = mapLocalY(num(v.position?.[1], 0), parentH, parentFlip) * sy;
     const ax = clamp01(v.anchorPoint?.[0] ?? 0.5) * 100;
-    const ay = clamp01(v.anchorPoint?.[1] ?? 0.5) * 100;
-    return `translate(${-ax}% , ${-ay}%) translate(${x}px,${y}px) rotateX(${rx}rad) rotateY(${ry}rad) rotateZ(${rz}rad)`;
+    const rawAy = clamp01(v.anchorPoint?.[1] ?? 0.5);
+    const ay = (parentFlip ? rawAy : 1 - rawAy) * 100;
+    return `translate(${-ax}%, ${-ay}%) translate(${x}px,${y}px) rotateX(${rx}rad) rotateY(${ry}rad) rotateZ(${rz}rad)`;
   }
 
   function styleFor(v, sx, sy, parentFlip, parentH) {
@@ -701,6 +853,7 @@ export function init() {
       rotationX: base.rotationX,
       rotationY: base.rotationY,
       z: base.z,
+      hidden: base.hidden,
     });
     setKeyPath(v, keyPath, value);
     return v;
@@ -711,19 +864,31 @@ export function init() {
     const stage = document.createElement("div");
     stage.className = "layer-stage";
     mediaLayer.appendChild(stage);
-    const sx = phone.clientWidth / scene.width;
-    const sy = phone.clientHeight / scene.height;
+    const pw = phone.clientWidth || 390;
+    const ph = phone.clientHeight || 844;
+    const sx = pw / scene.width;
+    const sy = ph / scene.height;
     const layerEls = new Map();
     const videoPlayers = [];
+    const imagePromises = [];
     let visualOrder = 0;
+    let renderedVisualCount = 0;
 
-    function makeLayer(layer, parent, parentCtx) {
+    function makeLayer(layer, parent, parentCtx, sceneDir) {
       const el = document.createElement("div");
       el.className = "scene-layer";
       el.dataset.layerId = layer.id;
-      layerEls.set(layer.id, { el, layer, parentCtx });
+      if (layer.backgroundColor) {
+        el.style.backgroundColor = layer.backgroundColor;
+        renderedVisualCount++;
+      }
+      layerEls.set(layer.id || "anon-" + visualOrder, { el, layer, parentCtx });
       parent.appendChild(el);
-      el.style.transformOrigin = `${clamp01(layer.anchorPoint?.[0] ?? 0.5) * 100}% ${clamp01(layer.anchorPoint?.[1] ?? 0.5) * 100}%`;
+
+      const axPct = clamp01(layer.anchorPoint?.[0] ?? 0.5) * 100;
+      const rawAy = clamp01(layer.anchorPoint?.[1] ?? 0.5);
+      const ayPct = (parentCtx.flip ? rawAy : 1 - rawAy) * 100;
+      el.style.transformOrigin = `${axPct}% ${ayPct}%`;
       el.style.zIndex = String(Math.round(num(layer.z, 0) * 1000) + visualOrder++);
       const base = stateFor(layer, "Locked");
 
@@ -732,7 +897,7 @@ export function init() {
         layer.children?.length
       ) {
         const frameEntries = layer.children
-          .map((ch) => findImageByHint(scene.entries, ch.image))
+          .map((ch) => findImageByHint(scene.entries, ch.image, sceneDir))
           .filter(Boolean)
           .sort((a, b) => {
             const ma = a.name.match(/(?:^|\/)(\d+)(?:\.[^.]+)$/);
@@ -740,6 +905,7 @@ export function init() {
             return (ma ? Number(ma[1]) : 0) - (mb ? Number(mb[1]) : 0);
           });
         if (frameEntries.length) {
+          renderedVisualCount++;
           const img = document.createElement("img");
           img.alt = layer.name || layer.id;
           el.appendChild(img);
@@ -752,15 +918,17 @@ export function init() {
             idx: 0,
             urls: new Array(frameEntries.length).fill(null),
             ready: false,
+            loading: false,
             raf: null,
             last: 0,
             direction: 1,
           });
         }
       } else {
-        const imgEntry = findImageByHint(scene.entries, layer.image);
+        const imgEntry = findImageByHint(scene.entries, layer.image, sceneDir);
         if (imgEntry) {
-          zip
+          renderedVisualCount++;
+          const p = zip
             .extract(imgEntry)
             .then((blob) => {
               const url = URL.createObjectURL(blob);
@@ -771,6 +939,7 @@ export function init() {
               el.appendChild(img);
             })
             .catch(() => {});
+          imagePromises.push(p);
         }
       }
 
@@ -789,7 +958,9 @@ export function init() {
         flip: layer.geometryFlipped,
       };
       if (String(layer.caplayKind).toLowerCase() !== "video") {
-        for (const child of layer.children || []) makeLayer(child, el, childCtx);
+        for (const child of layer.children || []) {
+          makeLayer(child, el, childCtx, sceneDir);
+        }
       }
       return el;
     }
@@ -810,15 +981,32 @@ export function init() {
         };
         if (synthetic) {
           for (const child of root.children || [])
-            makeLayer(child, canvas, rootCtx);
+            makeLayer(child, canvas, rootCtx, sc.sourceDir);
         } else {
-          makeLayer(root, canvas, { h: sc.height, flip: sc.rootFlipped });
+          makeLayer(
+            root,
+            canvas,
+            { h: sc.height, flip: sc.rootFlipped },
+            sc.sourceDir,
+          );
         }
       }
     }
 
+    if (imagePromises.length) {
+      await Promise.allSettled(imagePromises);
+    }
+
+    if (renderedVisualCount === 0) {
+      stage.remove();
+      return null;
+    }
+
+    let scenePaused = false;
+
     async function preloadVideoPlayer(vp) {
-      if (vp.ready) return;
+      if (vp.ready || vp.loading) return;
+      vp.loading = true;
       let next = 0;
       async function worker() {
         while (next < vp.frameEntries.length) {
@@ -828,6 +1016,9 @@ export function init() {
             const url = URL.createObjectURL(blob);
             registerUrl(url);
             vp.urls[i] = url;
+            if (i === 0 && !vp.img.src) {
+              vp.img.src = url;
+            }
           } catch (_) {}
         }
       }
@@ -838,16 +1029,24 @@ export function init() {
         ),
       );
       vp.ready = true;
-      if (vp.urls[0]) vp.img.src = vp.urls[0];
+      if (!vp.img.src) {
+        const firstUrl = vp.urls.find(Boolean);
+        if (firstUrl) vp.img.src = firstUrl;
+      }
     }
 
     function startVideoLoops() {
+      if (scenePaused) return;
       videoPlayers.forEach((vp) => {
         if (vp.raf !== null) return;
         preloadVideoPlayer(vp).then(() => {
-          if (vp.raf !== null) return;
+          if (scenePaused || vp.raf !== null) return;
           vp.last = performance.now();
           const step = (now) => {
+            if (scenePaused) {
+              vp.raf = null;
+              return;
+            }
             if (now - vp.last >= 1000 / vp.fps) {
               if (vp.autoreverse) {
                 let n = vp.idx + vp.direction;
@@ -886,6 +1085,7 @@ export function init() {
     }
 
     function startContinuous() {
+      if (scenePaused) return;
       layerEls.forEach(({ el, layer, parentCtx }) => {
         (layer.animations || []).forEach((a, idx) => {
           if (!a.keyPath || a.values.length < 2) return;
@@ -964,12 +1164,25 @@ export function init() {
       }
     }
 
-    startContinuous();
-    return { applyState, layerEls, availableStates: scene.states };
+    return {
+      applyState,
+      layerEls,
+      availableStates: scene.states,
+      pause: () => {
+        scenePaused = true;
+        stopVideoLoops();
+      },
+      resume: () => {
+        scenePaused = false;
+        if ((phone.dataset.state || "Locked") !== "Sleep") {
+          startVideoLoops();
+        }
+      },
+    };
   }
 
   // ---------- phone card ----------
-  async function buildCard(zip, group) {
+  function buildCard(zip, group, runId) {
     const card = document.createElement("div");
     card.className =
       "tendies-phone-card bg-slate-800/90 backdrop-blur-md p-3.5 rounded-3xl shadow-sm border border-slate-600/50 tendies-card flex flex-col gap-2.5";
@@ -998,32 +1211,23 @@ export function init() {
     badge.textContent = group.type;
     phone.appendChild(badge);
 
+    const hasCaml = group.files.some(
+      (f) => /\/main\.caml$/i.test(f.name) || /^main\.caml$/i.test(f.name),
+    );
     const videoFile = group.files.find((f) =>
       VIDEO_EXT.includes(extOf(f.name)),
     );
     const frameSeq = !videoFile ? findFrameSequence(group.files) : null;
-    let layeredScene = null;
-    try {
-      layeredScene = await parseLayeredPackage(zip, group.files);
-    } catch (e) {
-      layeredScene = null;
-    }
 
     let motionBadge = null;
-    if (layeredScene || videoFile || (frameSeq && frameSeq.length >= 3)) {
+    if (hasCaml || videoFile || (frameSeq && frameSeq.length >= 3)) {
       motionBadge = document.createElement("div");
       motionBadge.className = "tendies-motion-badge";
-      const videoLayers =
-        layeredScene?.layers?.filter(
-          (l) => String(l.caplayKind).toLowerCase() === "video",
-        ) || [];
-      const label = videoLayers.length
-        ? `Động · ${videoLayers.reduce((n, l) => n + (l.caplayFrameCount || l.children?.length || 0), 0)}f @ ${Math.round(videoLayers.reduce((n, l) => n + (l.caplayFPS || 0), 0) / videoLayers.length)}fps`
-        : layeredScene
-          ? `Layer · ${layeredScene.layers.length}`
-          : videoFile
-            ? "Video"
-            : `Động · ${frameSeq.length}`;
+      const label = hasCaml
+        ? "Layer"
+        : videoFile
+          ? "Video"
+          : `Động · ${frameSeq.length}`;
       motionBadge.innerHTML = `<span class="dot"></span><span>${label}</span>`;
       phone.appendChild(motionBadge);
     }
@@ -1044,37 +1248,12 @@ export function init() {
     phone.appendChild(homeInd);
     card.appendChild(phone);
 
-    let resolvedName = null;
-    const plistCandidates = group.files.filter((f) => {
-      const e = extOf(f.name);
-      return e === "plist" || e === "json";
-    });
-    for (const f of plistCandidates) {
-      try {
-        const txt = await zip.extractText(f);
-        if (txt.startsWith("bplist")) continue;
-        const name = tryParseName(txt);
-        if (name) {
-          resolvedName = name;
-          break;
-        }
-      } catch (e) {
-        /* skip */
-      }
-    }
-
     const info = document.createElement("div");
     info.className = "px-1";
     const nameEl = document.createElement("div");
-    if (resolvedName) {
-      nameEl.className =
-        "text-[13px] font-bold text-slate-200 leading-snug line-clamp-2";
-      nameEl.textContent = resolvedName;
-    } else {
-      nameEl.className =
-        "text-[11px] font-mono text-slate-400 leading-snug break-all line-clamp-2";
-      nameEl.textContent = group.label;
-    }
+    nameEl.className =
+      "text-[11px] font-mono text-slate-400 leading-snug break-all line-clamp-2";
+    nameEl.textContent = group.label;
     info.appendChild(nameEl);
 
     const sub = document.createElement("div");
@@ -1083,6 +1262,7 @@ export function init() {
     info.appendChild(sub);
     card.appendChild(info);
 
+    let resolvedName = null;
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className =
@@ -1111,141 +1291,259 @@ export function init() {
     let visible = false;
     let rafId = null;
 
-    async function loadMedia() {
-      if (mediaState !== "idle") return;
-      mediaState = "loading";
-      try {
-        if (layeredScene) {
-          const scene = await renderLayeredScene(
-            zip,
-            layeredScene,
-            phone,
-            mediaLayer,
-          );
-          skeleton.remove();
-
-          const availableStates = layeredScene.states || ["Locked"];
-          if (availableStates.length > 1) {
-            const controls = document.createElement("div");
-            controls.className = "tendies-state-controls";
-            availableStates.forEach((state) => {
-              const b = document.createElement("button");
-              b.type = "button";
-              b.className = "tendies-state-btn";
-              b.dataset.state = state;
-              b.textContent = state;
-              b.addEventListener("click", () => scene.applyState(state, true));
-              controls.appendChild(b);
-            });
-            card.insertBefore(controls, info);
+    async function resolveDisplayName() {
+      const plistCandidates = group.files.filter((f) => {
+        const e = extOf(f.name);
+        return (e === "plist" || e === "json") && f.uncompSize < 512 * 1024;
+      });
+      for (const f of plistCandidates) {
+        if (runId !== activeRunId) return;
+        try {
+          const txt = await zip.extractText(f);
+          if (txt.startsWith("bplist")) continue;
+          const name = tryParseName(txt);
+          if (name) {
+            resolvedName = name;
+            nameEl.className =
+              "text-[13px] font-bold text-slate-200 leading-snug line-clamp-2";
+            nameEl.textContent = resolvedName;
+            break;
           }
+        } catch (e) {
+          /* skip */
+        }
+      }
+    }
 
-          const note = document.createElement("div");
-          note.className = "tendies-layer-note";
-          note.textContent =
-            availableStates.length > 1
-              ? `Layered · ${layeredScene.layers.length} layer`
-              : `Layered tĩnh · ${layeredScene.layers.length} layer`;
-          card.insertBefore(note, info);
-
-          scene.applyState(
-            availableStates.includes("Locked") ? "Locked" : availableStates[0],
-            false,
-          );
-          card._layerScene = scene;
-        } else if (videoFile) {
-          const blob = await zip.extract(videoFile);
-          const url = URL.createObjectURL(blob);
-          registerUrl(url);
+    async function renderStaticFallback() {
+      const mediaFiles = group.files.filter((f) =>
+        IMAGE_EXT.includes(extOf(f.name)),
+      );
+      const preferred = mediaFiles.find((f) =>
+        /(thumbnail|preview|poster|cover)/i.test(f.name),
+      );
+      const chosen = preferred || mediaFiles[0];
+      if (chosen) {
+        const blob = await zip.extract(chosen);
+        const url = URL.createObjectURL(blob);
+        registerUrl(url);
+        const img = document.createElement("img");
+        img.alt = group.label;
+        img.onerror = () => {
+          img.remove();
           skeleton.remove();
-          const vid = document.createElement("video");
-          vid.src = url;
-          vid.loop = true;
-          vid.muted = true;
-          vid.playsInline = true;
-          mediaLayer.appendChild(vid);
-          card._videoEl = vid;
-          if (visible) vid.play().catch(() => {});
-        } else if (frameSeq && frameSeq.length >= 3) {
-          const frames = downsample(frameSeq, MAX_FRAMES);
-          const img = document.createElement("img");
-          img.alt = group.label;
-          mediaLayer.appendChild(img);
-          const urls = new Array(frames.length).fill(null);
-          let nextIndex = 0;
-          async function worker() {
-            while (nextIndex < frames.length) {
-              const i = nextIndex++;
-              try {
-                const blob = await zip.extract(frames[i]);
-                const url = URL.createObjectURL(blob);
-                registerUrl(url);
-                urls[i] = url;
-                if (i === 0) {
-                  img.src = url;
-                  skeleton.remove();
-                }
-              } catch (e) {
-                /* skip */
+          mediaLayer.insertAdjacentHTML("beforeend", noMediaHtml());
+        };
+        img.src = url;
+        skeleton.remove();
+        mediaLayer.appendChild(img);
+        return true;
+      }
+      skeleton.remove();
+      mediaLayer.insertAdjacentHTML("beforeend", noMediaHtml());
+      return false;
+    }
+
+    async function loadMedia() {
+      if (mediaState !== "idle" || runId !== activeRunId) return;
+      mediaState = "loading";
+      resolveDisplayName();
+
+      try {
+        let layeredRendered = false;
+
+        if (hasCaml) {
+          let layeredScene = null;
+          try {
+            layeredScene = await parseLayeredPackage(zip, group.files);
+          } catch (e) {
+            layeredScene = null;
+          }
+          if (runId !== activeRunId) return;
+
+          if (layeredScene) {
+            if (motionBadge) {
+              const videoLayers =
+                layeredScene.layers?.filter(
+                  (l) => String(l.caplayKind).toLowerCase() === "video",
+                ) || [];
+              const span = motionBadge.querySelector("span:last-child");
+              if (span) {
+                span.textContent = videoLayers.length
+                  ? `Động · ${videoLayers.reduce((n, l) => n + (l.caplayFrameCount || l.children?.length || 0), 0)}f @ ${Math.round(videoLayers.reduce((n, l) => n + (l.caplayFPS || 0), 0) / videoLayers.length)}fps`
+                  : `Layer · ${layeredScene.layers.length}`;
               }
             }
-          }
-          await Promise.all(
-            Array.from(
-              { length: Math.min(FRAME_CONCURRENCY, frames.length) },
-              worker,
-            ),
-          );
 
-          let idx = 0;
-          let last = performance.now();
-          const fps = 24;
+            const scene = await renderLayeredScene(
+              zip,
+              layeredScene,
+              phone,
+              mediaLayer,
+            );
+            if (scene) {
+              layeredRendered = true;
+              skeleton.remove();
 
-          function step(now) {
-            if (!visible) {
-              rafId = null;
-              return;
+              const availableStates = layeredScene.states || ["Locked"];
+              if (availableStates.length > 1) {
+                const controls = document.createElement("div");
+                controls.className = "tendies-state-controls";
+                availableStates.forEach((state) => {
+                  const b = document.createElement("button");
+                  b.type = "button";
+                  b.className = "tendies-state-btn";
+                  b.dataset.state = state;
+                  b.textContent = state;
+                  b.addEventListener("click", () => scene.applyState(state, true));
+                  controls.appendChild(b);
+                });
+                card.insertBefore(controls, info);
+              }
+
+              const note = document.createElement("div");
+              note.className = "tendies-layer-note";
+              note.textContent =
+                availableStates.length > 1
+                  ? `Layered · ${layeredScene.layers.length} layer`
+                  : `Layered tĩnh · ${layeredScene.layers.length} layer`;
+              card.insertBefore(note, info);
+
+              scene.applyState(
+                availableStates.includes("Locked")
+                  ? "Locked"
+                  : availableStates[0],
+                false,
+              );
+              card._layerScene = scene;
             }
-            if (now - last >= 1000 / fps) {
-              idx = (idx + 1) % urls.length;
-              if (urls[idx]) img.src = urls[idx];
-              last = now;
-            }
-            rafId = requestAnimationFrame(step);
           }
-          card._resumeAnim = () => {
-            if (rafId === null) {
-              last = performance.now();
-              rafId = requestAnimationFrame(step);
+        }
+
+        if (!layeredRendered) {
+          if (videoFile) {
+            const mediaFiles = group.files.filter((f) =>
+              IMAGE_EXT.includes(extOf(f.name)),
+            );
+            const thumbEntry =
+              mediaFiles.find((f) =>
+                /(thumbnail|preview|poster|cover)/i.test(f.name),
+              ) || mediaFiles[0];
+            let thumbUrl = null;
+            if (thumbEntry) {
+              try {
+                const tb = await zip.extract(thumbEntry);
+                thumbUrl = URL.createObjectURL(tb);
+                registerUrl(thumbUrl);
+              } catch (_) {}
             }
-          };
-          if (motionBadge) motionBadge.classList.add("playing");
-          card._resumeAnim();
-        } else {
-          const mediaFiles = group.files.filter((f) =>
-            IMAGE_EXT.includes(extOf(f.name)),
-          );
-          const preferred = mediaFiles.find((f) =>
-            /(thumbnail|preview|poster|cover)/i.test(f.name),
-          );
-          const chosen = preferred || mediaFiles[0];
-          if (chosen) {
-            const blob = await zip.extract(chosen);
+
+            const blob = await zip.extract(videoFile);
+            if (runId !== activeRunId) return;
             const url = URL.createObjectURL(blob);
             registerUrl(url);
+            skeleton.remove();
+
+            const vid = document.createElement("video");
+            vid.src = url;
+            if (thumbUrl) vid.poster = thumbUrl;
+            vid.loop = true;
+            vid.muted = true;
+            vid.playsInline = true;
+            vid.autoplay = true;
+
+            const fallbackToPoster = () => {
+              vid.remove();
+              if (thumbUrl) {
+                const img = document.createElement("img");
+                img.src = thumbUrl;
+                img.alt = group.label;
+                mediaLayer.appendChild(img);
+              } else {
+                mediaLayer.insertAdjacentHTML("beforeend", noMediaHtml());
+              }
+              card._videoEl = null;
+            };
+
+            vid.addEventListener("error", fallbackToPoster);
+            vid.addEventListener("loadeddata", () => {
+              if (vid.videoWidth === 0 && vid.videoHeight === 0) {
+                fallbackToPoster();
+              }
+            });
+
+            mediaLayer.appendChild(vid);
+            card._videoEl = vid;
+            if (visible) vid.play().catch(() => {});
+          } else if (frameSeq && frameSeq.length >= 3) {
+            const frames = downsample(frameSeq, MAX_FRAMES);
             const img = document.createElement("img");
             img.alt = group.label;
-            img.onerror = () => {
-              img.remove();
-              skeleton.remove();
-              mediaLayer.insertAdjacentHTML("beforeend", noMediaHtml());
-            };
-            img.src = url;
-            skeleton.remove();
             mediaLayer.appendChild(img);
+            const urls = new Array(frames.length).fill(null);
+            let nextIndex = 0;
+            async function worker() {
+              while (nextIndex < frames.length) {
+                if (runId !== activeRunId) return;
+                const i = nextIndex++;
+                try {
+                  const blob = await zip.extract(frames[i]);
+                  const url = URL.createObjectURL(blob);
+                  registerUrl(url);
+                  urls[i] = url;
+                  if (i === 0) {
+                    img.src = url;
+                    skeleton.remove();
+                  }
+                } catch (e) {
+                  /* skip */
+                }
+              }
+            }
+            await Promise.all(
+              Array.from(
+                { length: Math.min(FRAME_CONCURRENCY, frames.length) },
+                worker,
+              ),
+            );
+            if (runId !== activeRunId) return;
+            if (!img.src) {
+              const firstUrl = urls.find(Boolean);
+              if (firstUrl) {
+                img.src = firstUrl;
+                skeleton.remove();
+              } else {
+                img.remove();
+                await renderStaticFallback();
+              }
+            }
+
+            let idx = 0;
+            let last = performance.now();
+            const fps = 24;
+
+            function step(now) {
+              if (!visible || runId !== activeRunId) {
+                rafId = null;
+                return;
+              }
+              if (now - last >= 1000 / fps) {
+                idx = (idx + 1) % urls.length;
+                if (urls[idx]) img.src = urls[idx];
+                last = now;
+              }
+              rafId = requestAnimationFrame(step);
+            }
+            card._resumeAnim = () => {
+              if (rafId === null) {
+                last = performance.now();
+                rafId = requestAnimationFrame(step);
+              }
+            };
+            if (motionBadge) motionBadge.classList.add("playing");
+            card._resumeAnim();
           } else {
-            skeleton.remove();
-            mediaLayer.insertAdjacentHTML("beforeend", noMediaHtml());
+            await renderStaticFallback();
           }
         }
         mediaState = "ready";
@@ -1263,8 +1561,10 @@ export function init() {
         if (visible) {
           loadMedia();
           card._resumeAnim && card._resumeAnim();
+          card._layerScene && card._layerScene.resume();
           if (card._videoEl) card._videoEl.play().catch(() => {});
         } else {
+          card._layerScene && card._layerScene.pause();
           if (card._videoEl) card._videoEl.pause();
         }
       },
@@ -1277,7 +1577,99 @@ export function init() {
   }
 
   // ---------- main pipeline ----------
+  async function renderArchiveSection(fileOrBlob, displayName, parentEl, runId) {
+    const section = document.createElement("div");
+    section.className = "tendies-source-section";
+    const head = document.createElement("div");
+    head.className = "tendies-source-head";
+    const bigNote =
+      fileOrBlob.size > 300 * 1024 * 1024
+        ? " · file lớn, ảnh hiện dần khi bạn cuộn tới"
+        : "";
+    head.innerHTML = `
+      <h4 class="font-mono text-[14px] font-bold text-slate-200 m-0">${escapeHtml(displayName)}</h4>
+      <span class="font-mono text-[11px] text-slate-400">${fmtSize(fileOrBlob.size)}${bigNote}</span>
+    `;
+    section.appendChild(head);
+
+    const grid = document.createElement("div");
+    grid.className = "tendies-grid";
+    section.appendChild(grid);
+    parentEl.appendChild(section);
+
+    try {
+      const zip = new LazyZip(fileOrBlob);
+      const rawEntries = await zip.open();
+      if (runId !== activeRunId) return;
+      const entries = cleanEntries(rawEntries);
+
+      // If this ZIP is a bundle of nested .tendies/.zip files (and has no direct media/caml), unpack them smoothly
+      const nestedArchives = entries.filter((e) =>
+        ["tendies", "zip"].includes(extOf(e.name)),
+      );
+      const hasDirectContent = entries.some((e) => {
+        const ext = extOf(e.name);
+        return (
+          IMAGE_EXT.includes(ext) ||
+          VIDEO_EXT.includes(ext) ||
+          /main\.caml$/i.test(e.name)
+        );
+      });
+
+      if (nestedArchives.length > 0 && !hasDirectContent) {
+        for (let i = 0; i < nestedArchives.length; i++) {
+          if (runId !== activeRunId) return;
+          const archEntry = nestedArchives[i];
+          setStatus(
+            `<span class="tendies-spinner"></span><span>Đang mở gói con ${i + 1}/${nestedArchives.length}: ${escapeHtml(archEntry.name.split("/").pop())}…</span>`,
+          );
+          try {
+            const innerBlob = await zip.extract(archEntry);
+            await renderArchiveSection(
+              innerBlob,
+              archEntry.name,
+              parentEl,
+              runId,
+            );
+          } catch (innerErr) {
+            grid.insertAdjacentHTML(
+              "beforeend",
+              `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5">Không mở được ${escapeHtml(archEntry.name)} — ${escapeHtml(innerErr.message || "lỗi giải nén")}.</div>`,
+            );
+          }
+          await yieldFrame();
+        }
+        if (grid.children.length === 0) section.remove();
+        return;
+      }
+
+      const groups = detectGroups(entries);
+      if (groups.length === 0) {
+        grid.innerHTML = `<div class="col-span-full text-[12px] text-slate-400 bg-slate-800/60 border border-slate-600/50 rounded-2xl p-4">File này rỗng hoặc không đọc được nội dung.</div>`;
+        return;
+      }
+
+      const frag = document.createDocumentFragment();
+      for (let i = 0; i < groups.length; i++) {
+        if (runId !== activeRunId) return;
+        const card = buildCard(zip, groups[i], runId);
+        frag.appendChild(card);
+        if ((i + 1) % 24 === 0) {
+          grid.appendChild(frag);
+          await yieldFrame();
+        }
+      }
+      grid.appendChild(frag);
+    } catch (e) {
+      head.insertAdjacentHTML(
+        "afterend",
+        `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5 mb-3">Không mở được file này — ${escapeHtml(e.message || "định dạng không hợp lệ")}.</div>`,
+      );
+    }
+  }
+
   async function processFiles(files) {
+    const runId = ++activeRunId;
     activeObservers.forEach((io) => io.disconnect());
     activeObservers = [];
     activeObjectUrls.forEach((u) => URL.revokeObjectURL(u));
@@ -1289,56 +1681,14 @@ export function init() {
     );
 
     for (const file of files) {
-      const section = document.createElement("div");
-      section.className = "tendies-source-section";
-      const head = document.createElement("div");
-      head.className = "tendies-source-head";
-      const bigNote =
-        file.size > 300 * 1024 * 1024
-          ? " · file lớn, ảnh hiện dần khi bạn cuộn tới"
-          : "";
-      head.innerHTML = `
-        <h4 class="font-mono text-[14px] font-bold text-slate-200 m-0">${escapeHtml(file.name)}</h4>
-        <span class="font-mono text-[11px] text-slate-400">${fmtSize(file.size)}${bigNote}</span>
-      `;
-      section.appendChild(head);
-
-      const grid = document.createElement("div");
-      grid.className = "tendies-grid";
-      section.appendChild(grid);
-      resultsEl.appendChild(section);
-
-      try {
-        const zip = new LazyZip(file);
-        const rawEntries = await zip.open();
-        const entries = rawEntries.filter((e) => {
-          const base = e.name.split("/").pop();
-          return (
-            !e.name.startsWith("__MACOSX/") &&
-            base !== ".DS_Store" &&
-            !base.startsWith("._")
-          );
-        });
-        const groups = detectGroups(entries);
-
-        if (groups.length === 0) {
-          grid.innerHTML = `<div class="col-span-full text-[12px] text-slate-400 bg-slate-800/60 border border-slate-600/50 rounded-2xl p-4">File này rỗng hoặc không đọc được nội dung.</div>`;
-          continue;
-        }
-        for (const group of groups) {
-          const card = await buildCard(zip, group);
-          grid.appendChild(card);
-        }
-      } catch (e) {
-        head.insertAdjacentHTML(
-          "afterend",
-          `<div class="text-[12px] text-red-400 bg-red-950/30 border border-red-500/30 rounded-2xl p-3.5 mb-3">Không mở được file này — ${escapeHtml(e.message || "định dạng không hợp lệ")}.</div>`,
-        );
-      }
+      if (runId !== activeRunId) return;
+      await renderArchiveSection(file, file.name, resultsEl, runId);
     }
 
-    tickClocks();
-    setStatus("");
+    if (runId === activeRunId) {
+      tickClocks();
+      setStatus("");
+    }
   }
 
   return () => clearInterval(clockTimer);
