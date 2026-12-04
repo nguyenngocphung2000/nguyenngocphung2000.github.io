@@ -1,0 +1,70 @@
+<div id="p3105-app" class="w-full">
+    <div class="text-center mb-8">
+        <span class="bg-blue-100 text-blue-600 text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest border border-blue-200">3105PATCH · Giải Nén</span>
+        <h2 class="text-3xl font-bold mt-2 text-slate-200">Giải Nén Tệp <span class="text-blue-500">.3105</span></h2>
+        <p class="text-[11px] text-slate-500 italic mt-2 max-w-2xl mx-auto px-4">Giữ nguyên cây thư mục trong gói. Tệp và mật khẩu được xử lý trực tiếp trên máy của bạn.</p>
+    </div>
+
+    <div class="w-full max-w-[1600px] mx-auto pb-10 px-4 lg:px-8 xl:px-12">
+        <!-- Card 1: Chọn gói & Giải nén -->
+        <div class="bg-slate-800/90 backdrop-blur-md p-5 rounded-3xl shadow-sm border border-slate-600/50 p3105-card mb-6">
+            <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
+                <h3 class="font-bold text-slate-200 text-[13px] uppercase text-center md:text-left">Tải Lên &amp; Giải Mã Gói .3105</h3>
+                <span class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30 uppercase">AES-GCM · Local</span>
+            </div>
+
+            <form id="p3105-extract-form" class="mt-4">
+                <label id="p3105-dropzone" class="p3105-dropzone bg-slate-800/60 hover:bg-slate-700/60 text-slate-200 border-2 border-dashed border-slate-600/60 hover:border-orange-500/60 rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition active:scale-[0.995] p3105-preview-box relative">
+                    <div class="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center mb-3 text-blue-400">
+                        <svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M12 3v12" />
+                            <path d="m7 10 5 5 5-5" />
+                            <path d="M5 21h14" />
+                        </svg>
+                    </div>
+                    <strong id="p3105-file-name" class="text-[13px] font-bold text-slate-200 uppercase tracking-wide">Chọn tệp .3105</strong>
+                    <small id="p3105-file-hint" class="text-[11px] text-slate-400 mt-1.5">Bấm để chọn hoặc kéo thả tệp vào đây (tối đa 256 MiB)</small>
+                    <input id="p3105-file-input" type="file" accept=".3105" aria-label="Chọn tệp .3105" class="hidden" />
+                </label>
+
+                <div id="p3105-password-field" class="mt-4 max-w-sm" hidden>
+                    <label for="p3105-password" class="block text-[11px] font-bold text-slate-300 uppercase mb-1.5">Mật khẩu của gói</label>
+                    <div class="flex gap-2">
+                        <input id="p3105-password" type="password" autocomplete="off" spellcheck="false" autocapitalize="off" placeholder="Nhập mật khẩu..." class="p3105-input flex-1 min-w-0 bg-slate-900/60 border border-slate-600/60 rounded-xl px-3.5 py-2.5 text-[12px] text-slate-200 outline-none focus:border-blue-500" />
+                        <button id="p3105-show-password" type="button" aria-pressed="false" aria-controls="p3105-password" class="px-4 py-2.5 rounded-xl bg-slate-700/70 hover:bg-slate-600/80 text-slate-200 border border-slate-600/60 font-bold text-[11px] uppercase transition active:scale-95">
+                            Hiện
+                        </button>
+                    </div>
+                </div>
+
+                <div class="mt-4 flex flex-wrap items-center gap-3">
+                    <button id="p3105-btn-extract" type="submit" disabled class="disabled:bg-slate-700/50 disabled:text-slate-400 disabled:border-slate-600/50 disabled:shadow-none disabled:cursor-not-allowed bg-orange-500 hover:bg-orange-400 text-white font-bold px-6 py-3 rounded-xl shadow-[0_0_15px_rgba(249,115,22,0.4)] transition active:scale-95 text-[12px] uppercase tracking-widest border border-orange-400">
+                        Giải nén
+                    </button>
+                    <p id="p3105-source-status" class="p3105-status text-[12px] text-slate-400 m-0" role="status" aria-atomic="true"></p>
+                </div>
+            </form>
+        </div>
+
+        <!-- Card 2: Cây thư mục sau khi giải nén -->
+        <section id="p3105-result" aria-labelledby="p3105-result-heading" class="bg-slate-800/90 backdrop-blur-md p-5 rounded-3xl shadow-sm border border-slate-600/50 p3105-card" hidden>
+            <div class="border-b border-slate-600/50 pb-3 flex flex-wrap items-center justify-between gap-3">
+                <div>
+                    <h3 id="p3105-result-heading" class="font-bold text-slate-200 text-[13px] uppercase">Cây Thư Mục</h3>
+                    <p id="p3105-summary" class="text-[11px] font-mono text-slate-400 mt-1 m-0"></p>
+                </div>
+                <div class="flex flex-wrap items-center gap-2">
+                    <button id="p3105-save-folder" type="button" disabled class="disabled:bg-slate-700/50 disabled:text-slate-400 disabled:border-slate-600/50 disabled:cursor-not-allowed bg-blue-900/20 hover:bg-blue-900/35 text-blue-400 border border-blue-500/30 font-bold px-4 py-2.5 rounded-xl transition active:scale-95 text-[11px] uppercase tracking-wide">
+                        Lưu ra thư mục
+                    </button>
+                    <button id="p3105-save-zip" type="button" disabled class="disabled:bg-slate-700/50 disabled:text-slate-400 disabled:cursor-not-allowed bg-green-500 hover:bg-green-600 text-white font-black px-5 py-2.5 rounded-xl shadow-md transition active:scale-95 text-[11px] uppercase tracking-wide">
+                        Tải ZIP
+                    </button>
+                </div>
+            </div>
+
+            <ul id="p3105-tree" class="p3105-tree p3105-preview-box custom-scrollbar" aria-label="Tệp và thư mục sau khi giải nén" tabindex="0"></ul>
+            <p id="p3105-result-status" class="p3105-status text-[12px] text-slate-400 mt-3 m-0" role="status" aria-atomic="true"></p>
+        </section>
+    </div>
+</div>
