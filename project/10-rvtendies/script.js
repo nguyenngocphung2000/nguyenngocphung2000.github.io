@@ -1086,8 +1086,8 @@ export function init() {
     const copyBtn = document.createElement("button");
     copyBtn.type = "button";
     copyBtn.className =
-      "mt-auto w-full py-2.5 px-3 rounded-xl bg-blue-900/20 hover:bg-blue-900/35 text-blue-400 border border-blue-500/30 font-bold text-[11px] uppercase tracking-wide transition active:scale-95 flex items-center justify-center gap-1.5";
-    copyBtn.innerHTML = `<svg class="w-3.5 h-3.5 shrink-0" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Sao chép tên</span>`;
+      "tendies-copy-btn bg-blue-900/20 hover:bg-blue-900/35 text-blue-400 border border-blue-500/30 active:scale-95";
+    copyBtn.innerHTML = `<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a1 1 0 0 1-1-1V4a1 1 0 0 1 1-1h10a1 1 0 0 1 1 1v1"/></svg><span>Sao chép tên</span>`;
     copyBtn.addEventListener("click", async () => {
       const toCopy = resolvedName || group.label;
       try {
@@ -1144,8 +1144,8 @@ export function init() {
           note.className = "tendies-layer-note";
           note.textContent =
             availableStates.length > 1
-              ? `Layered · ${layeredScene.layers.length} layer · ${layeredScene.sourceEntry || "CAML"}`
-              : `Layered tĩnh · ${layeredScene.layers.length} layer · không có state thay đổi trong CAML`;
+              ? `Layered · ${layeredScene.layers.length} layer`
+              : `Layered tĩnh · ${layeredScene.layers.length} layer`;
           card.insertBefore(note, info);
 
           scene.applyState(
