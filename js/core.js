@@ -10,6 +10,7 @@ const menuConfig = [
   { id: 'tab-html-runner', name: 'HTML runner' },
   { id: 'tab-image-to-svg', name: 'Tạo ảnh SVG' },
   { id: 'tab-extract-3105', name: 'Giải nén tệp 3105' },
+  { id: 'tab-edit-tendies', name: 'Chỉnh sửa .tendies' },
   { id: 'tab-rvtendies', name: 'Xem Review File .tendies' },
 ];
 
@@ -25,6 +26,7 @@ const toolMap = {
   'tab-html-runner': 'project/08-html-runner',
   'tab-image-to-svg': 'project/09-image-to-svg',
   'tab-extract-3105': 'project/11-extract-3105',
+  'tab-edit-tendies': 'project/12-edit-tendies',
   'tab-rvtendies': 'project/10-rvtendies',
 };
 

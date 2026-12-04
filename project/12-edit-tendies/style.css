@@ -1,0 +1,252 @@
+body.dark-mode .tendies-edit-card {
+    background-image: linear-gradient(to bottom right, #1e293b, #0f172a) !important;
+    border-color: #334155 !important;
+}
+
+body.dark-mode .tendies-edit-input {
+    background-color: rgba(15, 23, 42, 0.6) !important;
+    border-color: #334155 !important;
+    color: #f8fafc !important;
+}
+
+body.dark-mode .tendies-edit-preview {
+    background-color: rgba(15, 23, 42, 0.4) !important;
+    border-color: #334155 !important;
+}
+
+#tendies-editor-app [hidden] {
+    display: none !important;
+}
+
+.te-dropzone svg {
+    width: 22px !important;
+    height: 22px !important;
+    flex-shrink: 0;
+}
+
+.te-dropzone.is-dragover {
+    border-color: #f97316 !important;
+    background-color: rgba(249, 115, 22, 0.12) !important;
+    transform: scale(1.005);
+}
+
+.te-img-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    width: 100%;
+    max-width: 100%;
+    box-sizing: border-box;
+    overflow: hidden;
+    padding: 8px 10px;
+    border-radius: 12px;
+    border: 1px solid rgba(100, 116, 139, 0.35);
+    background: rgba(15, 23, 42, 0.35);
+    transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.te-img-row.is-modified {
+    border-color: rgba(245, 158, 11, 0.55);
+    background: rgba(245, 158, 11, 0.08);
+}
+
+.te-img-name-wrap {
+    min-width: 0;
+    flex: 1 1 0%;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    overflow: hidden;
+}
+
+.te-img-name {
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #e2e8f0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    display: block;
+    min-width: 0;
+}
+
+.te-img-row.is-modified .te-img-name {
+    color: #fbbf24 !important;
+}
+
+.te-row-actions {
+    display: flex;
+    align-items: center;
+    gap: 4px;
+    flex-shrink: 0;
+}
+
+.te-btn-mini {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    padding: 5px 8px;
+    border-radius: 8px;
+    font-size: 10px;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.02em;
+    white-space: nowrap;
+    cursor: pointer;
+    transition: all 0.15s ease;
+}
+
+.te-btn-mini svg {
+    width: 12px !important;
+    height: 12px !important;
+    min-width: 12px;
+    min-height: 12px;
+    flex-shrink: 0;
+}
+
+.te-state-tab {
+    border-color: rgba(100, 116, 139, 0.45);
+    background: rgba(30, 41, 59, 0.6);
+    color: #cbd5e1;
+    cursor: pointer;
+}
+
+.te-state-tab.active {
+    color: #fff;
+    border-color: #3b82f6;
+    background: #3b82f6;
+}
+
+/* Khung iPhone Mockup & Layered CAML */
+.te-phone {
+    position: relative;
+    width: 100%;
+    max-width: 260px;
+    aspect-ratio: 390 / 844;
+    border-radius: 34px;
+    overflow: hidden;
+    background: linear-gradient(160deg, #1a1a22, #050508);
+    border: 1px solid rgba(148, 163, 184, 0.28);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.45), inset 0 0 0 1px rgba(0, 0, 0, 0.4);
+}
+
+.te-media-layer {
+    position: absolute;
+    inset: 0;
+}
+
+.te-phone img,
+.te-phone video {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    display: block;
+}
+
+.te-scrim {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: linear-gradient(180deg, rgba(0, 0, 0, 0.35) 0%, rgba(0, 0, 0, 0) 30%, rgba(0, 0, 0, 0) 62%, rgba(0, 0, 0, 0.55) 100%);
+}
+
+.te-island {
+    position: absolute;
+    top: 10px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 34%;
+    height: 17px;
+    border-radius: 10px;
+    background: #000;
+    z-index: 3;
+}
+
+.te-lock-clock {
+    position: absolute;
+    top: 34px;
+    left: 0;
+    right: 0;
+    text-align: center;
+    z-index: 2;
+    color: #fff;
+    text-shadow: 0 1px 8px rgba(0, 0, 0, 0.45);
+    pointer-events: none;
+}
+
+.te-lock-clock .time {
+    font-size: 38px;
+    font-weight: 700;
+    letter-spacing: -0.01em;
+    line-height: 1;
+}
+
+.te-lock-clock .date {
+    font-size: 11px;
+    font-weight: 600;
+    margin-top: 4px;
+    opacity: 0.92;
+    text-transform: capitalize;
+}
+
+.te-home-indicator {
+    position: absolute;
+    bottom: 8px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 32%;
+    height: 4px;
+    border-radius: 3px;
+    background: rgba(255, 255, 255, 0.75);
+    z-index: 3;
+}
+
+.te-spinner {
+    width: 15px;
+    height: 15px;
+    border-radius: 50%;
+    flex-shrink: 0;
+    border: 2px solid rgba(148, 163, 184, 0.25);
+    border-top-color: #3b82f6;
+    animation: te-spin 0.8s linear infinite;
+}
+
+@keyframes te-spin {
+    to { transform: rotate(360deg); }
+}
+
+.layer-stage {
+    position: absolute;
+    inset: 0;
+    overflow: hidden;
+    transform-origin: 0 0;
+    pointer-events: none;
+}
+
+.scene-canvas {
+    position: absolute;
+    inset: 0;
+    overflow: visible;
+    pointer-events: none;
+}
+
+.scene-layer {
+    position: absolute;
+    left: 0;
+    top: 0;
+    transform-origin: 50% 50%;
+    will-change: transform, opacity;
+    pointer-events: none;
+    user-select: none;
+}
+
+.scene-layer img {
+    width: 100%;
+    height: 100%;
+    display: block;
+    object-fit: fill;
+    pointer-events: none;
+}
