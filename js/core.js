@@ -9,6 +9,7 @@ const menuConfig = [
   { id: 'tab-wheel', name: 'Quay ngẫu nhiên' },
   { id: 'tab-html-runner', name: 'HTML runner' },
   { id: 'tab-image-to-svg', name: 'Tạo ảnh SVG' },
+  { id: 'tab-rvtendies', name: 'Xem Review File .tendies' },
 ];
 
 const toolMap = {
@@ -22,6 +23,7 @@ const toolMap = {
   'tab-wheel': 'project/07-wheel',
   'tab-html-runner': 'project/08-html-runner',
   'tab-image-to-svg': 'project/09-image-to-svg',
+  'tab-rvtendies': 'project/10-rvtendies',
 };
 
 // --- Perf: HTML prefetch cache + idempotent CSS injection ---

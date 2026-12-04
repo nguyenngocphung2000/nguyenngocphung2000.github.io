@@ -1,0 +1,35 @@
+<div id="tendies-app" class="w-full">
+<div class="text-center mb-6">
+    <span class="bg-cyan-500 text-white text-[10px] font-bold px-3 py-1 rounded-full uppercase tracking-widest">IPHONE</span>
+    <h2 class="text-3xl font-bold mt-2 text-slate-200">Phòng Trưng Bày<span class="text-cyan-500">Hình Nền .tendies</span> 📱</h2>
+    <p class="text-sm text-slate-400 mt-2 italic">Thả file .tendies vào đây để xem trước từng hình nền — kể cả hình nền chuyển động — dạng mô phỏng màn hình khóa thật.</p>
+</div>
+    <div class="w-full max-w-[1600px] mx-auto pb-10 px-4 lg:px-8 xl:px-12">
+        <div class="bg-slate-800/90 backdrop-blur-md p-5 rounded-3xl shadow-sm border border-slate-600/50 tendies-card mb-6">
+            <div class="border-b border-slate-600/50 pb-3 flex items-center justify-between gap-2">
+                <h3 class="font-bold text-slate-200 text-[13px] uppercase text-center md:text-left">Tải Lên &amp; Xem Trước .tendies</h3>
+                <span class="text-[10px] font-bold text-blue-400 bg-blue-900/20 px-2.5 py-0.5 rounded-full border border-blue-500/30 uppercase">Local ZIP Stream</span>
+            </div>
+
+            <div id="tendies-dropzone" tabindex="0" role="button" aria-label="Chọn hoặc thả file .tendies" class="tendies-dropzone mt-4 bg-slate-800/60 hover:bg-slate-700/60 text-slate-200 border-2 border-dashed border-slate-600/60 hover:border-orange-500/60 rounded-2xl p-8 flex flex-col items-center justify-center text-center cursor-pointer transition active:scale-[0.995] tendies-preview-box">
+                <div class="w-12 h-12 rounded-2xl bg-blue-500/15 border border-blue-400/30 flex items-center justify-center mb-3 text-blue-400">
+                    <svg class="w-6 h-6" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+                        <path d="M12 3v12" />
+                        <path d="m7 10 5 5 5-5" />
+                        <path d="M5 21h14" />
+                    </svg>
+                </div>
+                <span class="text-[13px] font-bold text-slate-200 uppercase tracking-wide">Thả file .tendies vào đây, hoặc bấm để chọn</span>
+                <span class="text-[11px] text-slate-400 mt-1.5">Hỗ trợ <strong class="text-slate-200">nhiều file cùng lúc</strong>, kể cả file rất lớn (500MB–2GB+)</span>
+                <input type="file" id="tendies-file-input" multiple class="hidden" />
+            </div>
+
+            <p class="text-[10px] text-slate-500 italic mt-3 text-center">
+                Xử lý ngay trong trình duyệt, đọc file trực tiếp từ đĩa theo từng phần nhỏ — không tải cả file vào bộ nhớ, không gửi lên máy chủ nào.
+            </p>
+        </div>
+
+        <div id="tendies-status"></div>
+        <div id="tendies-results"></div>
+    </div>
+</div>
