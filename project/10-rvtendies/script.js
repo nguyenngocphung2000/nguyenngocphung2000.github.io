@@ -311,7 +311,6 @@ export function init() {
   }
 
   function detectGroups(entries) {
-    // Strip a single redundant top-level wrapper folder when a ZIP wraps everything inside one directory
     let working = entries.map((e) => ({
       entry: e,
       parts: e.name.split("/").filter(Boolean),
@@ -330,7 +329,6 @@ export function init() {
       ) {
         break;
       }
-      // Only unwrap if there are deeper subfolders inside (e.g. descriptors/... or multiple sub-wallpapers)
       const hasSubdirs = working.some((w) => w.parts.length >= 3);
       if (!hasSubdirs) break;
       working = working.map((w) => ({
@@ -352,7 +350,6 @@ export function init() {
         key = parts.slice(0, containerIdx + 2).join("/");
         label = parts[containerIdx + 1];
       } else if (parts.length >= 2 && /\.ca$/i.test(parts[0])) {
-        // Root-level .ca bundles (e.g. Background.ca + Floating.ca) belong to one scene
         key = "__root_ca__";
         type = "Layered";
         label = "Wallpaper";
@@ -520,6 +517,34 @@ export function init() {
     if (a <= 0) return null;
     return `rgba(${r}, ${g}, ${b}, ${a})`;
   }
+  function mapBlendMode(name) {
+    const n = String(name || "").toLowerCase();
+    if (!n) return "";
+    if (n.includes("multiply")) return "multiply";
+    if (n.includes("screen")) return "screen";
+    if (n.includes("overlay")) return "overlay";
+    if (n.includes("darken")) return "darken";
+    if (n.includes("lighten")) return "lighten";
+    if (n.includes("colordodge") || n === "plusl") return "color-dodge";
+    if (n.includes("colorburn")) return "color-burn";
+    if (n.includes("hardlight")) return "hard-light";
+    if (n.includes("softlight")) return "soft-light";
+    if (n.includes("difference")) return "difference";
+    if (n.includes("exclusion")) return "exclusion";
+    if (n.includes("hue")) return "hue";
+    if (n.includes("saturation")) return "saturation";
+    if (n.includes("color")) return "color";
+    if (n.includes("luminosity")) return "luminosity";
+    return "";
+  }
+  function parseScaleFromTransform(str) {
+    if (!str) return null;
+    const m = String(str).match(/scale\(([^)]+)\)/i);
+    if (!m) return null;
+    const parts = nums(m[1]);
+    if (!parts.length) return null;
+    return [parts[0], parts.length > 1 ? parts[1] : parts[0]];
+  }
   function emptyVisual(layer) {
     return {
       position: [...layer.position],
@@ -528,6 +553,8 @@ export function init() {
       rotation: layer.rotation,
       rotationX: layer.rotationX,
       rotationY: layer.rotationY,
+      scaleX: layer.scaleX,
+      scaleY: layer.scaleY,
       z: layer.z,
       hidden: layer.hidden,
     };
@@ -542,18 +569,52 @@ export function init() {
       a.rotation === b.rotation &&
       a.rotationX === b.rotationX &&
       a.rotationY === b.rotationY &&
+      a.scaleX === b.scaleX &&
+      a.scaleY === b.scaleY &&
       a.z === b.z &&
       a.hidden === b.hidden
     );
   }
   function parseLayerAttr(el) {
-    const r = rect(attr(el, "bounds", "0 0 0 0"));
+    const rawBounds = attr(el, "bounds", null);
+    const r = rect(rawBounds || "0 0 0 0");
     const p = pair(attr(el, "position", "0 0"));
     const ap = pair(attr(el, "anchorPoint", "0.5 0.5"), 0.5, 0.5);
-    const bgAttr = attr(el, "backgroundColor", null);
+
+    let bgColor = attr(el, "backgroundColor", null);
+    if (!bgColor) {
+      const bgNode = first(el, "backgroundColor");
+      if (bgNode) bgColor = attr(bgNode, "value", bgNode.textContent || null);
+    }
+
+    const uniformScale = attr(el, "transform.scale", null);
+    const tScale = parseScaleFromTransform(attr(el, "transform", null));
+    const baseScale = uniformScale !== null ? num(uniformScale, 1) : 1;
+    const scaleX = num(
+      attr(el, "transform.scale.x", tScale ? tScale[0] : baseScale),
+      baseScale,
+    );
+    const scaleY = num(
+      attr(el, "transform.scale.y", tScale ? tScale[1] : baseScale),
+      baseScale,
+    );
+
+    let blurRadius = 0;
+    const filtersNode = first(el, "filters");
+    if (filtersNode) {
+      for (const f of direct(filtersNode, "CAFilter")) {
+        const fType = (attr(f, "filter", "") || attr(f, "name", "")).toLowerCase();
+        if (fType.includes("gaussianblur") || fType.includes("blur")) {
+          const rad = num(attr(f, "inputRadius", "0"), 0);
+          if (rad > 0) blurRadius = Math.max(blurRadius, rad);
+        }
+      }
+    }
+
     return {
       id: attr(el, "id", ""),
       name: attr(el, "name", attr(el, "id", "layer")),
+      hasExplicitBounds: rawBounds !== null,
       bounds: [r.w, r.h],
       boundsOrigin: [r.x, r.y],
       position: p,
@@ -563,11 +624,18 @@ export function init() {
       rotation: num(attr(el, "transform.rotation.z", "0")),
       rotationX: num(attr(el, "transform.rotation.x", "0")),
       rotationY: num(attr(el, "transform.rotation.y", "0")),
+      scaleX,
+      scaleY,
       geometryFlipped: attr(el, "geometryFlipped", "0") === "1",
+      masksToBounds:
+        attr(el, "masksToBounds", "0") === "1" ||
+        attr(el, "masksToBounds", "false") === "true",
       hidden:
         attr(el, "hidden", "0") === "1" ||
         attr(el, "hidden", "false") === "true",
-      backgroundColor: bgAttr ? parseColorCss(bgAttr) : null,
+      backgroundColor: bgColor ? parseColorCss(bgColor) : null,
+      blendMode: mapBlendMode(attr(el, "compositingFilter", "")),
+      blurRadius,
       caplayKind: attr(el, "caplayKind", ""),
       caplayFrameCount: Math.max(
         0,
@@ -623,6 +691,16 @@ export function init() {
         break;
       case "transform.rotation.y":
         target.rotationY = value;
+        break;
+      case "transform.scale":
+        target.scaleX = value;
+        target.scaleY = value;
+        break;
+      case "transform.scale.x":
+        target.scaleX = value;
+        break;
+      case "transform.scale.y":
+        target.scaleY = value;
         break;
       case "opacity":
         target.opacity = clamp01(value);
@@ -759,7 +837,9 @@ export function init() {
   }
 
   async function parseLayeredPackage(zip, entries) {
-    const candidates = entries.filter((e) => /\/main\.caml$/i.test(e.name) || /^main\.caml$/i.test(e.name));
+    const candidates = entries.filter(
+      (e) => /\/main\.caml$/i.test(e.name) || /^main\.caml$/i.test(e.name),
+    );
     const parsed = [];
     for (const e of candidates) {
       try {
@@ -825,20 +905,22 @@ export function init() {
     const rx = num(v.rotationX, 0);
     const ry = num(v.rotationY, 0);
     const rz = num(v.rotation, 0);
+    const scx = num(v.scaleX, 1);
+    const scy = num(v.scaleY, 1);
     const x = num(v.position?.[0], 0) * sx;
     const y = mapLocalY(num(v.position?.[1], 0), parentH, parentFlip) * sy;
     const ax = clamp01(v.anchorPoint?.[0] ?? 0.5) * 100;
     const rawAy = clamp01(v.anchorPoint?.[1] ?? 0.5);
     const ay = (parentFlip ? rawAy : 1 - rawAy) * 100;
-    return `translate(${-ax}%, ${-ay}%) translate(${x}px,${y}px) rotateX(${rx}rad) rotateY(${ry}rad) rotateZ(${rz}rad)`;
+    return `translate(${-ax}%, ${-ay}%) translate(${x}px,${y}px) rotateX(${rx}rad) rotateY(${ry}rad) rotateZ(${rz}rad) scale(${scx}, ${scy})`;
   }
 
-  function styleFor(v, sx, sy, parentFlip, parentH) {
+  function styleFor(v, sx, sy, parentFlip, parentH, zVal = null) {
     return {
       width: Math.max(1, num(v.bounds?.[0], 1) * sx) + "px",
       height: Math.max(1, num(v.bounds?.[1], 1) * sy) + "px",
       opacity: String(clamp01(v.opacity)),
-      zIndex: String(Math.round(num(v.z, 0))),
+      ...(zVal !== null ? { zIndex: String(zVal) } : {}),
       visibility: v.hidden ? "hidden" : "visible",
       transform: cssTransform(v, sx, sy, parentFlip, parentH),
     };
@@ -852,6 +934,8 @@ export function init() {
       rotation: base.rotation,
       rotationX: base.rotationX,
       rotationY: base.rotationY,
+      scaleX: base.scaleX,
+      scaleY: base.scaleY,
       z: base.z,
       hidden: base.hidden,
     });
@@ -866,15 +950,13 @@ export function init() {
     mediaLayer.appendChild(stage);
     const pw = phone.clientWidth || 390;
     const ph = phone.clientHeight || 844;
-    const sx = pw / scene.width;
-    const sy = ph / scene.height;
     const layerEls = new Map();
     const videoPlayers = [];
     const imagePromises = [];
     let visualOrder = 0;
     let renderedVisualCount = 0;
 
-    function makeLayer(layer, parent, parentCtx, sceneDir) {
+    function makeLayer(layer, parent, parentCtx, sceneDir, sx, sy) {
       const el = document.createElement("div");
       el.className = "scene-layer";
       el.dataset.layerId = layer.id;
@@ -882,15 +964,38 @@ export function init() {
         el.style.backgroundColor = layer.backgroundColor;
         renderedVisualCount++;
       }
-      layerEls.set(layer.id || "anon-" + visualOrder, { el, layer, parentCtx });
+      if (layer.blendMode) {
+        el.style.mixBlendMode = layer.blendMode;
+      }
+      if (layer.blurRadius > 0) {
+        el.style.filter = `blur(${Math.max(1, layer.blurRadius * sx)}px)`;
+      }
+      if (layer.masksToBounds) {
+        el.style.overflow = "hidden";
+      }
+
+      const orderIdx = visualOrder++;
+      const layerZ = Math.round(num(layer.z, 0) * 1000) + orderIdx;
+      layerEls.set(layer.id || "anon-" + orderIdx, {
+        el,
+        layer,
+        parentCtx,
+        sx,
+        sy,
+        orderIdx,
+      });
       parent.appendChild(el);
 
       const axPct = clamp01(layer.anchorPoint?.[0] ?? 0.5) * 100;
       const rawAy = clamp01(layer.anchorPoint?.[1] ?? 0.5);
       const ayPct = (parentCtx.flip ? rawAy : 1 - rawAy) * 100;
       el.style.transformOrigin = `${axPct}% ${ayPct}%`;
-      el.style.zIndex = String(Math.round(num(layer.z, 0) * 1000) + visualOrder++);
+      el.style.zIndex = String(layerZ);
+
       const base = stateFor(layer, "Locked");
+      if (!layer.hasExplicitBounds && layer.image && base.bounds[0] === 0 && base.bounds[1] === 0) {
+        base.bounds = [parentCtx.w || scene.width, parentCtx.h || scene.height];
+      }
 
       if (
         String(layer.caplayKind).toLowerCase() === "video" &&
@@ -951,15 +1056,17 @@ export function init() {
           sy,
           parentCtx.flip,
           parentCtx.h,
+          layerZ,
         ),
       );
       const childCtx = {
+        w: base.bounds[0] || layer.bounds[0] || parentCtx.w,
         h: base.bounds[1] || layer.bounds[1] || parentCtx.h,
         flip: layer.geometryFlipped,
       };
       if (String(layer.caplayKind).toLowerCase() !== "video") {
         for (const child of layer.children || []) {
-          makeLayer(child, el, childCtx, sceneDir);
+          makeLayer(child, el, childCtx, sceneDir, sx, sy);
         }
       }
       return el;
@@ -972,22 +1079,27 @@ export function init() {
       canvas.style.height = "100%";
       stage.appendChild(canvas);
       canvas.dataset.role = String(sceneRole(sc.sourceEntry));
+      const scSx = pw / (sc.width || scene.width || 390);
+      const scSy = ph / (sc.height || scene.height || 844);
       for (const root of sc.roots) {
         const synthetic =
           root.id === "__capRootLayer__" || /^Root Layer$/i.test(root.name || "");
         const rootCtx = {
+          w: root.bounds?.[0] || sc.width,
           h: root.bounds?.[1] || sc.height,
           flip: root.geometryFlipped || sc.rootFlipped,
         };
         if (synthetic) {
           for (const child of root.children || [])
-            makeLayer(child, canvas, rootCtx, sc.sourceDir);
+            makeLayer(child, canvas, rootCtx, sc.sourceDir, scSx, scSy);
         } else {
           makeLayer(
             root,
             canvas,
-            { h: sc.height, flip: sc.rootFlipped },
+            { w: sc.width, h: sc.height, flip: sc.rootFlipped },
             sc.sourceDir,
+            scSx,
+            scSy,
           );
         }
       }
@@ -1086,7 +1198,7 @@ export function init() {
 
     function startContinuous() {
       if (scenePaused) return;
-      layerEls.forEach(({ el, layer, parentCtx }) => {
+      layerEls.forEach(({ el, layer, parentCtx, sx, sy }) => {
         (layer.animations || []).forEach((a, idx) => {
           if (!a.keyPath || a.values.length < 2) return;
           const base = stateFor(layer, phone.dataset.state || "Locked");
@@ -1115,13 +1227,14 @@ export function init() {
     function applyState(state, animate = true) {
       stopLoops();
       const fromState = phone.dataset.state || "Locked";
-      layerEls.forEach(({ el, layer, parentCtx }) => {
+      layerEls.forEach(({ el, layer, parentCtx, sx, sy, orderIdx }) => {
         const from = stateFor(layer, fromState);
         const target = stateFor(layer, state);
         const a = { ...from, anchorPoint: layer.anchorPoint };
         const b = { ...target, anchorPoint: layer.anchorPoint };
-        const startStyle = styleFor(a, sx, sy, parentCtx.flip, parentCtx.h);
-        const endStyle = styleFor(b, sx, sy, parentCtx.flip, parentCtx.h);
+        const zVal = Math.round(num(target.z, 0) * 1000) + orderIdx;
+        const startStyle = styleFor(a, sx, sy, parentCtx.flip, parentCtx.h, zVal);
+        const endStyle = styleFor(b, sx, sy, parentCtx.flip, parentCtx.h, zVal);
         if (animate) {
           el.animate(
             [
@@ -1603,7 +1716,6 @@ export function init() {
       if (runId !== activeRunId) return;
       const entries = cleanEntries(rawEntries);
 
-      // If this ZIP is a bundle of nested .tendies/.zip files (and has no direct media/caml), unpack them smoothly
       const nestedArchives = entries.filter((e) =>
         ["tendies", "zip"].includes(extOf(e.name)),
       );
